@@ -1,3 +1,13 @@
+# PINNED 2026-12-01: ROCKNIX/distribution@e1ccfe503e722df800d8d5cc47280d4f9916739b
+# (branch `next` @ 2026-11-28, "Merge pull request #3704 from sunshineinabox/PR_AetherSX2SM6450").
+# Verified 2026-12-01: all 40 entries below exist at that ref; the series dir
+# holds 49 files there, the 9 not listed are the documented exclusions below
+# plus 0003/0006, which live in patches/local/. No file added, removed or
+# renamed in the series dir vs the 7.1.2 baseline. No other change to this file.
+# NOTE: the "stock 7.1.2 does not carry [shikra NoC lines]" comment below is
+# STALE at 7.3.6 — 7.3.6 DOES carry the shikra lines
+# (drivers/interconnect/qcom/Kconfig:342, Makefile:41/90). That is why local
+# patch 0006 needs rework for 7.3.6; see REBASE-REPORT.md section 4.
 # ROCKNIX/distribution projects/ROCKNIX/devices/SM4450/patches/linux
 # Subset needed for flame (a phone, not a handheld). Applied in this order.
 # Excluded on purpose: 0010 ch13726a panel, 0016/0059 rsinput gamepad,
@@ -36,8 +46,6 @@
 
 # --- PHYs: USB3/DP combo, UFS
 0040-phy-qcom-qmp-combo-add-sm4450.patch
-0041-phy-qcom-qmp-combo-correct-v4-dp-pre-emphasis.patch
-0042-phy-qcom-qmp-combo-prevent-pm-runtime-suspend-at-boot.patch
 0043-phy-qcom-qmp-ufs-add-sm4450.patch
 
 # --- console / serial
