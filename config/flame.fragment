@@ -1022,15 +1022,19 @@ CONFIG_VIDEOBUF2_DMA_SG=y
 CONFIG_VIDEOBUF2_V4L2=y
 
 # Venus video codec and CAMSS camera subsystem. Both drivers exist upstream
-# in 7.3.6 but neither has an sm4450 match entry yet, and the flame DTS has
-# no venus/camss node yet — those come with the fastboot-ROM DTB data
-# (patches/local: venus sm4450 resources + camss sm4450 resources). The
-# symbols are on now so the drivers build and cannot rot; the nodes bind
-# once the match entries land. Firmware is carried in firmware/qcom/
+# Venus: upstream 7.3.6's iris driver already supports milos
+# (qcom,milos-iris), so no driver patch is needed; the flame DTS carries
+# the iris + videocc nodes from the live merged DTB (Batch 4). The iris
+# node is status = "disabled" until qcom/vpu/vpu20_p2_gen2_s7.mbn is
+# carried (in neither the ROM nor the live dump). CAMSS still has no
+# sm4450 match entry and no csid-640/vfe-640 implementation upstream;
+# its DT node comes with the Batch 4 camss assessment, the driver port
+# is a separate job. Firmware is carried in firmware/qcom/
 # (venus-5.4 family, CAMERA_ICP.*).
 CONFIG_V4L_MEM2MEM_DRIVERS=y
 CONFIG_V4L_PLATFORM_DRIVERS=y
 CONFIG_VIDEO_QCOM_VENUS=y
+CONFIG_VIDEO_QCOM_IRIS=y
 CONFIG_VIDEO_QCOM_CAMSS=y
 
 # Thermal, as stock has it: THERMAL_NETLINK is what serves /dev/thermal, the

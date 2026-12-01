@@ -75,6 +75,7 @@
 #include <dt-bindings/clock/qcom,sm4450-dispcc.h>
 #include <dt-bindings/clock/qcom,sm4450-gcc.h>
 #include <dt-bindings/clock/qcom,sm4450-gpucc.h>
+#include <dt-bindings/clock/qcom,milos-videocc.h>
 #include <dt-bindings/dma/qcom-gpi.h>
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/input.h>
@@ -3523,6 +3524,304 @@
 			console-size = <0x80000>;
 			pmsg-size = <0x100000>;
 			no-map;
+		};
+	};
+};
+
+/* Venus (iris) + videocc, from the live merged DTB (/sys/firmware/fdt,
+ * dumped 2026-12-01 from the AOSP ROM, slot _b). The live tree has
+ * qcom,vidc@aa00000 (compatible qcom,msm-vidc-ravelin, reg 0xaa00000
+ * 0xf0000, GIC_SPI 174, pas-id 9, firmware "venus_v7") and the video
+ * GDSCs at 0xaaf8084/0xaaf81a4. Upstream 7.3.6's iris driver already
+ * supports milos (qcom,milos-iris, iris_platform_milos.h), so no driver
+ * patch is needed - only these DT nodes. The videocc reg base
+ * 0xaaf0000 is from upstream milos.dtsi (videocc:
+ * clock-controller@aaf0000); downstream has no videocc node, its venus
+ * clocks come straight from GCC.
+ *
+ * "iface" clock: sm4450 has no GCC_VIDEO_AXI0_CLK; the video bus clock
+ * is GCC_VIDEO_AHB_CLK, the same clock milos.dtsi's videocc node uses
+ * as its iface clock.
+ *
+ * "bus" reset: sm4450-gcc.h has no GCC_VIDEO_AXI0_CLK_ARES; the reset
+ * for the venus control path is GCC_VIDEO_VENUS_CTL_CLK_ARES
+ * (gcc-sm4450.c: 0xb6038 bit 2). Best inference, unproven on hardware.
+ *
+ * iommus: only the non-secure context bank (venus_ns, SID 0x1980) is
+ * listed; the three secure banks (0x1981/0x1983/0x1984) are TZ-owned
+ * and intentionally not listed. Mask 0 follows the upstream sm8550
+ * iris node convention.
+ *
+ * OPP rates are the live qcom,allowed-clock-rates
+ * (133330000/240000000/365000000/384000000); the required-opps voltage
+ * levels are modeled on the upstream sm8250 venus OPP table and are
+ * unproven on this board.
+ *
+ * status = "disabled": the iris firmware for milos is
+ * qcom/vpu/vpu20_p2_gen2_s7.mbn (iris_platform_vpu2.c), which is in
+ * neither the fastboot ROM nor the live dump (only vpu20_1v/4v are
+ * carried). The node is wired and the driver is enabled; flip this
+ * to "okay" once the signed blob is carried. */
+&soc {
+	videocc: clock-controller@aaf0000 {
+		compatible = "qcom,milos-videocc";
+		reg = <0x0 0x0aaf0000 0x0 0x10000>;
+
+		clocks = <&rpmhcc RPMH_CXO_CLK>,
+			 <&rpmhcc RPMH_CXO_CLK_A>,
+			 <&sleep_clk>,
+			 <&gcc GCC_VIDEO_AHB_CLK>;
+
+		power-domains = <&rpmhpd RPMHPD_CX>,
+				<&rpmhpd RPMHPD_MX>;
+		required-opps = <&rpmhpd_opp_low_svs>,
+				<&rpmhpd_opp_low_svs>;
+
+		#clock-cells = <1>;
+		#reset-cells = <1>;
+		#power-domain-cells = <1>;
+	};
+
+	iris: video-codec@aa00000 {
+		compatible = "qcom,milos-iris";
+
+		reg = <0x0 0x0aa00000 0x0 0xf0000>;
+		interrupts = <GIC_SPI 174 IRQ_TYPE_LEVEL_HIGH>;
+
+		clocks = <&gcc GCC_VIDEO_AHB_CLK>,
+			 <&videocc VIDEO_CC_MVS0C_CLK>,
+			 <&videocc VIDEO_CC_MVS0_CLK>;
+		clock-names = "iface", "core", "vcodec0_core";
+
+		power-domains = <&videocc VIDEO_CC_MVS0C_GDSC>,
+				<&videocc VIDEO_CC_MVS0_GDSC>,
+				<&rpmhpd RPMHPD_CX>,
+				<&rpmhpd RPMHPD_MX>;
+		power-domain-names = "venus", "vcodec0", "cx", "mx";
+		operating-points-v2 = <&iris_opp_table>;
+
+		interconnects = <&gem_noc MASTER_APPSS_PROC QCOM_ICC_TAG_ACTIVE_ONLY
+				 &config_noc SLAVE_VENUS_CFG QCOM_ICC_TAG_ACTIVE_ONLY>,
+				<&mmss_noc MASTER_VIDEO_P0 QCOM_ICC_TAG_ALWAYS
+				 &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ALWAYS>;
+		interconnect-names = "cpu-cfg", "video-mem";
+
+		iommus = <&apps_smmu 0x1980 0>;
+		memory-region = <&video_mem>;
+
+		resets = <&gcc GCC_VIDEO_VENUS_CTL_CLK_ARES>,
+			 <&videocc VIDEO_CC_MVS0C_CLK_ARES>;
+		reset-names = "bus", "core";
+
+		dma-coherent;
+
+		status = "disabled";
+
+		iris_opp_table: opp-table {
+			compatible = "operating-points-v2";
+
+			opp-133330000 {
+				opp-hz = /bits/ 64 <133330000>;
+				required-opps = <&rpmhpd_opp_low_svs>,
+						<&rpmhpd_opp_low_svs>;
+			};
+
+			opp-240000000 {
+				opp-hz = /bits/ 64 <240000000>;
+				required-opps = <&rpmhpd_opp_svs>,
+						<&rpmhpd_opp_low_svs>;
+			};
+
+			opp-365000000 {
+				opp-hz = /bits/ 64 <365000000>;
+				required-opps = <&rpmhpd_opp_svs_l1>,
+						<&rpmhpd_opp_svs_l1>;
+			};
+
+			opp-384000000 {
+				opp-hz = /bits/ 64 <384000000>;
+				required-opps = <&rpmhpd_opp_svs_l1>,
+						<&rpmhpd_opp_nom>;
+			};
+		};
+	};
+
+	/* CAMSS — folded into the flame DTS in Batch 4 from the live FDT
+	 * (~/workspace/flame-mainline-work/live-dump/flame-live/live-fdt.dtb,
+	 * decompiled /tmp/live-fdt.dts). Verbatim extracts + decoded tables
+	 * in porting/camss-live-blocks.txt (Parts A-C); the draft this was
+	 * folded from is porting/camss-node-draft.dtsi. Modelled on the
+	 * upstream sm8650 camss node (sm8650.dtsi "isp@acb6000") and the
+	 * sm8650 binding (qcom,sm8650-camss.yaml). Upstream 7.3.6 has NO
+	 * sm4450 camss driver and NO qcom,sm4450-camss.yaml yet; compatible
+	 * "qcom,sm4450-camss" will NOT bind until the csid-640/vfe-640 port
+	 * in camss-live-blocks.txt Part F lands (new camss-csid-640.c /
+	 * camss-vfe-640.c + CAMSS_4450 resources; ~2-4 weeks with a 640
+	 * register map in hand, 4-8 weeks without — there is NO 640 register
+	 * map anywhere in the workspace, and porting/vendor-dts/camss.c is
+	 * old upstream camss.c, not downstream SM4450 source).
+	 * status = "disabled" until then.
+	 *
+	 * GROUNDED (verified in live FDT + 7.3.6 camcc header):
+	 * - reg: csid0/csid1 0xac62000/0xac71000 +0x1000; vfe0/vfe1 same
+	 *   bases +0xd000; csiphy0/1/2 0xace4000/0xace6000/0xace8000
+	 *   +0x2000; tpg0/tpg1 0xacf6000/0xacf7000 +0x400.
+	 * - interrupts (all GIC_SPI EDGE_RISING): csid0 464, vfe0 465,
+	 *   csid1 466, vfe1 467, csiphy0 203, csiphy1 234, csiphy2 227,
+	 *   tpg0 360, tpg1 468.
+	 * - clocks: every ID below exists in qcom,sm4450-camcc.h (or
+	 *   qcom,sm4450-gcc.h for gcc_axi_hf).
+	 * - power-domains: CAM_CC_CAMSS_TOP_GDSC is the ONLY GDSC the
+	 *   upstream camcc-sm4450.c exposes; power-domain-names = "top" only.
+	 *
+	 * PROVISIONAL clock NAMES (IDs verified; names are the draft's choice
+	 * for the future CAMSS_4450 resources struct — upstream sm8650 uses
+	 * shared names "csid", "csiphy_rx", "vfe0_fast_ahb" that have NO
+	 * SM4450 equivalent, so the port must use per-TFE names instead):
+	 *   "vfe0_ahb" -> TFE_0_AHB_CLK, "vfe0_csid" -> TFE_0_CSID_CLK,
+	 *   "vfe0_cphy_rx" -> TFE_0_CPHY_RX_CLK, and the vfe1 equivalents.
+	 *
+	 * LEFT OUT (and why):
+	 * - iommus: OMITTED. The downstream TFE context bank uses SMMU SIDs
+	 *   0x880/0x8a0/0xc80/0xca0 (mask 0x420), but which SID(s) an
+	 *   upstream-style node should carry is unconfirmed. Do NOT guess a
+	 *   SID — a wrong SID silently routes DMA to the wrong stream.
+	 * - interconnects: OMITTED. The flame DTS does have interconnect
+	 *   providers (gem_noc/mmss_noc/config_noc/mc_virt) and the local
+	 *   sm4450-rpmh.h header defines MASTER_CAMNOC_HF/ICP/SF, but the
+	 *   correct master/slave pairing for the camss HF path is
+	 *   unestablished from the live FDT (downstream camss nodes carry no
+	 *   interconnects). Omitted until the driver port decides.
+	 * - Per-VFE power domains ("ife0"/"ife1"): OMITTED. No
+	 *   CAM_CC_IFE_*_GDSC in the 7.3.6 header or in camcc-sm4450.c
+	 *   (only CAMSS_TOP_GDSC). Downstream ife_0/1/2_gdsc nodes exist but
+	 *   are status="disabled". The port's vfe resources must run with
+	 *   has_pd = false unless camcc is extended.
+	 * - "csid", "csiphy_rx", "cpas_fast_ahb", "cpas_vfe0/1",
+	 *   "vfe0_fast_ahb", "vfe1_fast_ahb", "qdss_debug_xo": OMITTED. No
+	 *   matching clock ID exists in the SM4450 camcc header; a 1:1 copy
+	 *   of the sm8650 resources table would fail to probe. Substitutes:
+	 *   per-TFE CSID/CPHY_RX clocks, TFE_*_AHB_CLK for the fast-AHB
+	 *   role, plain CAMNOC_AXI_CLK for camnoc_axi.
+	 * - csid_wrapper reg: OMITTED. No such block exists on SM4450. The
+	 *   680 driver writes CSID_TOP_IO_PATH_CFG0 through the wrapper base;
+	 *   the 640 port must re-home that write.
+	 * - CCI, sensors, ICP/LX7, IPE680, BPS680, CRE, CPAS: NOT part of an
+	 *   upstream camss node. CCI/sensors are separate drivers; ICP/IPE/
+	 *   BPS/CRE/CPAS are downstream-only blocks with no upstream camss
+	 *   subdev. Do not add them here.
+	 *
+	 * OPEN QUESTIONS (do not silently resolve):
+	 * - Overlapping windows: csid0 (0x1000) sits inside vfe0's 0xd000
+	 *   window at the same base 0xac62000 (same for csid1/vfe1 at
+	 *   0xac71000). Upstream 680 keeps CSID and VFE disjoint. This keeps
+	 *   the downstream-verified overlap; the alternative is vfe reg =
+	 *   base+0x1000 size 0xc000. The 640 driver author decides; the
+	 *   choice must match camss-csid-640.c / camss-vfe-640.c base use.
+	 * - TPG regs/interrupts are included because upstream x1e80100 has
+	 *   tpg_res and the live TPG is cam-tpg103 (gen1-shaped), but TPG
+	 *   support still needs a tpg_res_sm4450 entry in the port; if the
+	 *   port drops TPG, drop these two reg/interrupt entries too.
+	 * - Sensors: port@0/port@1 are EMPTY placeholders. The live FDT
+	 *   names no sensor model (compatible is only "qcom,cam-sensor"),
+	 *   and the wiring is crossed (sensor0 -> CSIPHY1, sensor1 ->
+	 *   CSIPHY0). No endpoint can be written until sensor models are
+	 *   identified. */
+	camss: camss@ac62000 {
+		compatible = "qcom,sm4450-camss";
+
+		reg = <0 0x0ac62000 0 0x1000>,
+		      <0 0x0ac62000 0 0xd000>,
+		      <0 0x0ac71000 0 0x1000>,
+		      <0 0x0ac71000 0 0xd000>,
+		      <0 0x0ace4000 0 0x2000>,
+		      <0 0x0ace6000 0 0x2000>,
+		      <0 0x0ace8000 0 0x2000>,
+		      <0 0x0acf6000 0 0x400>,
+		      <0 0x0acf7000 0 0x400>;
+		reg-names = "csid0",
+			    "vfe0",
+			    "csid1",
+			    "vfe1",
+			    "csiphy0",
+			    "csiphy1",
+			    "csiphy2",
+			    "csitpg0",
+			    "csitpg1";
+
+		interrupts = <GIC_SPI 464 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 465 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 466 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 467 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 203 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 234 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 227 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 360 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 468 IRQ_TYPE_EDGE_RISING>;
+		interrupt-names = "csid0",
+				  "vfe0",
+				  "csid1",
+				  "vfe1",
+				  "csiphy0",
+				  "csiphy1",
+				  "csiphy2",
+				  "tpg0",
+				  "tpg1";
+
+		clocks = <&camcc CAM_CC_CAMNOC_AXI_CLK>,
+			 <&camcc CAM_CC_CPAS_AHB_CLK>,
+			 <&camcc CAM_CC_CSIPHY0_CLK>,
+			 <&camcc CAM_CC_CSI0PHYTIMER_CLK>,
+			 <&camcc CAM_CC_CSIPHY1_CLK>,
+			 <&camcc CAM_CC_CSI1PHYTIMER_CLK>,
+			 <&camcc CAM_CC_CSIPHY2_CLK>,
+			 <&camcc CAM_CC_CSI2PHYTIMER_CLK>,
+			 <&camcc CAM_CC_TFE_0_CLK>,
+			 <&camcc CAM_CC_TFE_0_AHB_CLK>,
+			 <&camcc CAM_CC_TFE_0_CSID_CLK>,
+			 <&camcc CAM_CC_TFE_0_CPHY_RX_CLK>,
+			 <&camcc CAM_CC_TFE_1_CLK>,
+			 <&camcc CAM_CC_TFE_1_AHB_CLK>,
+			 <&camcc CAM_CC_TFE_1_CSID_CLK>,
+			 <&camcc CAM_CC_TFE_1_CPHY_RX_CLK>,
+			 <&gcc GCC_CAMERA_HF_AXI_CLK>;
+		clock-names = "camnoc_axi",
+			      "cpas_ahb",
+			      "csiphy0",
+			      "csiphy0_timer",
+			      "csiphy1",
+			      "csiphy1_timer",
+			      "csiphy2",
+			      "csiphy2_timer",
+			      "vfe0",
+			      "vfe0_ahb",
+			      "vfe0_csid",
+			      "vfe0_cphy_rx",
+			      "vfe1",
+			      "vfe1_ahb",
+			      "vfe1_csid",
+			      "vfe1_cphy_rx",
+			      "gcc_axi_hf";
+
+		power-domains = <&camcc CAM_CC_CAMSS_TOP_GDSC>;
+		power-domain-names = "top";
+
+		status = "disabled";
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			/* Empty placeholders. Sensor endpoints cannot be written:
+			 * the live FDT names no sensor model, and the wiring is
+			 * crossed (sensor0 -> CSIPHY1, sensor1 -> CSIPHY0). */
+			port@0 {
+				reg = <0>;
+			};
+
+			port@1 {
+				reg = <1>;
+			};
 		};
 	};
 };
