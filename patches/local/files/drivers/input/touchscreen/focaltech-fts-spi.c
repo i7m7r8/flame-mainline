@@ -78,6 +78,7 @@
  */
 
 #include <linux/delay.h>
+#include <linux/device.h>
 #include <linux/gpio/consumer.h>
 #include <linux/input.h>
 #include <linux/input/mt.h>
@@ -241,13 +242,6 @@ static int fts_read(struct fts_ts_data *data, u8 reg, u8 *buf, u32 len)
 	mutex_unlock(&data->bus_lock);
 
 	return ret;
-}
-
-static int fts_write_reg(struct fts_ts_data *data, u8 reg, u8 val)
-{
-	u8 buf[2] = { reg, val };
-
-	return fts_write(data, buf, sizeof(buf));
 }
 
 static int fts_read_reg(struct fts_ts_data *data, u8 reg, u8 *val)
@@ -564,8 +558,8 @@ static int fts_ts_probe(struct spi_device *client)
 	if (!data->tx_buf || !data->rx_buf)
 		return -ENOMEM;
 
-	if (client->master->flags & SPI_MASTER_HALF_DUPLEX) {
-		dev_err(dev, "full duplex not supported by master\n");
+	if (client->controller->flags & SPI_CONTROLLER_HALF_DUPLEX) {
+		dev_err(dev, "full duplex not supported by controller\n");
 		return -EIO;
 	}
 	client->bits_per_word = 8;
@@ -595,7 +589,7 @@ static int fts_ts_probe(struct spi_device *client)
 	if (!input)
 		return -ENOMEM;
 
-	input->name = client->name;
+	input->name = dev_name(&client->dev);
 	input->id.bustype = BUS_SPI;
 	input->open = fts_ts_start;
 	input->close = fts_ts_stop;
@@ -626,7 +620,7 @@ static int fts_ts_probe(struct spi_device *client)
 	error = devm_request_threaded_irq(dev, client->irq, NULL, fts_ts_irq,
 					  IRQF_ONESHOT | IRQF_NO_AUTOEN |
 					  IRQF_TRIGGER_FALLING,
-					  client->name, data);
+					  dev_name(&client->dev), data);
 	if (error) {
 		dev_err(dev, "failed to request irq: %d\n", error);
 		return error;

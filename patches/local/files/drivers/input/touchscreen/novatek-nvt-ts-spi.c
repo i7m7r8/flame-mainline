@@ -63,6 +63,7 @@
  */
 
 #include <linux/delay.h>
+#include <linux/device.h>
 #include <linux/gpio/consumer.h>
 #include <linux/input.h>
 #include <linux/input/mt.h>
@@ -523,8 +524,8 @@ static int nvt_ts_probe(struct spi_device *client)
 	if (!data->tx_buf || !data->rx_buf)
 		return -ENOMEM;
 
-	if (client->master->flags & SPI_MASTER_HALF_DUPLEX) {
-		dev_err(dev, "full duplex not supported by master\n");
+	if (client->controller->flags & SPI_CONTROLLER_HALF_DUPLEX) {
+		dev_err(dev, "full duplex not supported by controller\n");
 		return -EIO;
 	}
 	client->bits_per_word = 8;
@@ -565,7 +566,7 @@ static int nvt_ts_probe(struct spi_device *client)
 	if (!input)
 		return -ENOMEM;
 
-	input->name = client->name;
+	input->name = dev_name(&client->dev);
 	input->id.bustype = BUS_SPI;
 	input->open = nvt_ts_start;
 	input->close = nvt_ts_stop;
@@ -597,7 +598,7 @@ static int nvt_ts_probe(struct spi_device *client)
 
 	error = devm_request_threaded_irq(dev, client->irq, NULL, nvt_ts_irq,
 					  IRQF_ONESHOT | IRQF_NO_AUTOEN |
-					  trigger, client->name, data);
+					  trigger, dev_name(&client->dev), data);
 	if (error) {
 		dev_err(dev, "failed to request irq: %d\n", error);
 		return error;
