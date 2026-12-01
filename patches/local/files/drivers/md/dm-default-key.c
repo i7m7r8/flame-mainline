@@ -250,9 +250,14 @@ static int default_key_ctr(struct dm_target *ti, unsigned int argc, char **argv)
 		       (dkc->sector_bits - SECTOR_SHIFT);
 	dun_bytes = DIV_ROUND_UP(fls64(dkc->max_dun), 8);
 
+	/* 7.3.6 added a flags argument: ALLOW_HW is required for
+	 * hardware-wrapped keys, and lets raw keys use the UFS inline
+	 * encryption hardware when present (CPU fallback otherwise).
+	 */
 	err = blk_crypto_init_key(&dkc->key, raw_key, raw_key_size,
 				  dkc->key_type, cipher->mode_num,
-				  dun_bytes, dkc->sector_size);
+				  dun_bytes, dkc->sector_size,
+				  BLK_CRYPTO_CFG_ALLOW_HW);
 	if (err) {
 		ti->error = "Error initializing blk-crypto key";
 		goto bad;
