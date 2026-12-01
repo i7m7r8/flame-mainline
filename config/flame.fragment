@@ -292,6 +292,10 @@ CONFIG_WCN36XX=y
 CONFIG_ATH10K=y
 CONFIG_ATH10K_SNOC=y
 CONFIG_ATH11K=y
+# WCNSS control: the SMD channel ath10k uses to download the WCN3990 NV
+# blobs (WCNSS_qcom_wlan_nv*.bin, carried from the fastboot ROM). Binds via
+# SMEM, no DTS node needed.
+CONFIG_QCOM_WCNSS_CTRL=y
 CONFIG_CRC8=y
 
 # ---- remoteproc / glink / fastrpc (ADSP for audio, WPSS for wifi)
@@ -1011,6 +1015,18 @@ CONFIG_VIDEOBUF2_MEMOPS=y
 CONFIG_VIDEOBUF2_VMALLOC=y
 CONFIG_VIDEOBUF2_DMA_SG=y
 CONFIG_VIDEOBUF2_V4L2=y
+
+# Venus video codec and CAMSS camera subsystem. Both drivers exist upstream
+# in 7.3.6 but neither has an sm4450 match entry yet, and the flame DTS has
+# no venus/camss node yet — those come with the fastboot-ROM DTB data
+# (patches/local: venus sm4450 resources + camss sm4450 resources). The
+# symbols are on now so the drivers build and cannot rot; the nodes bind
+# once the match entries land. Firmware is carried in firmware/qcom/
+# (venus-5.4 family, CAMERA_ICP.*).
+CONFIG_V4L_MEM2MEM_DRIVERS=y
+CONFIG_V4L_PLATFORM_DRIVERS=y
+CONFIG_VIDEO_QCOM_VENUS=y
+CONFIG_VIDEO_QCOM_CAMSS=y
 
 # Thermal, as stock has it: THERMAL_NETLINK is what serves /dev/thermal, the
 # netlink family the Android thermal HAL reads trip and cooling-device state
