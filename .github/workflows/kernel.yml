@@ -550,3 +550,88 @@ jobs:
           # so the exposure window is cut to a day rather than the 90-day
           # default. Download with `gh run download` inside that day.
           retention-days: 1
+
+  # A flashable AnyKernel3 zip of the same kernel, built from the kernel
+  # job's payload plus the patched /init. It runs even when the kernel job
+  # fails: the kernel artifact is uploaded with if: always(), and this zip
+  # is useful exactly when the final image could not be attached (run #73
+  # built the kernel fine and failed only at the attach step). It flashes
+  # the CURRENT slot's boot partition only, keeps the phone's live ramdisk,
+  # and touches neither vbmeta nor the other slot. See tools/ak3/README.md
+  # and tools/make_ak3.py for what the installer is allowed to do.
+  package-ak3:
+    name: Package AnyKernel3 zip
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    needs: kernel
+    if: always()
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3 zip unzip
+
+      - name: Download kernel artifact
+        id: download
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: flame-mainline-${{ github.sha }}
+          path: kernel-artifact
+
+      - name: Check for a built kernel
+        id: check
+        run: |
+          if [ -f kernel-artifact/payload.bin ]; then
+            echo "have_kernel=true" >> "$GITHUB_OUTPUT"
+            ls -lh kernel-artifact/payload.bin
+          else
+            echo "have_kernel=false" >> "$GITHUB_OUTPUT"
+            echo "No payload.bin in the kernel artifact: the build failed before packing, so there is nothing to package."
+          fi
+
+      - name: Fetch the ROM's first stage
+        if: steps.check.outputs.have_kernel == 'true'
+        env:
+          STOCK_TOKEN: ${{ secrets.STOCK_TOKEN }}
+        run: |
+          set -euo pipefail
+          # Same source and same hash check as the Attach step: without the
+          # ROM's own ramdisk there is no /init to patch, and a wrong one
+          # would ship a first stage that aborts.
+          if [ -z "$STOCK_TOKEN" ]; then
+            echo "STOCK_TOKEN is not set as a repository secret, so there is no first stage to patch." >&2
+            exit 1
+          fi
+          curl -fsSL -H "Authorization: Bearer $STOCK_TOKEN" \
+            -o "$RUNNER_TEMP/ramdisk.img" \
+            https://raw.githubusercontent.com/i7m7r8/flame-stock/main/ramdisk.img
+          ( cd "$RUNNER_TEMP" && sha256sum -c \
+              "$GITHUB_WORKSPACE/config/stock-ramdisk.sha256" )
+
+      - name: Build the AnyKernel3 zip
+        if: steps.check.outputs.have_kernel == 'true'
+        run: |
+          set -euo pipefail
+          python3 tools/make_ak3.py \
+            --payload kernel-artifact/payload.bin \
+            --ramdisk "$RUNNER_TEMP/ramdisk.img" \
+            --out "flame-mainline-ak3-${{ github.sha }}.zip" \
+            --sha "${{ github.sha }}" \
+            --run "${{ github.run_number }}"
+          ls -lh "flame-mainline-ak3-${{ github.sha }}.zip"
+
+      - name: Upload AnyKernel3 zip
+        if: steps.check.outputs.have_kernel == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: flame-mainline-ak3-${{ github.sha }}
+          path: flame-mainline-ak3-${{ github.sha }}.zip
+          if-no-files-found: error
+          # Same reasoning as the kernel artifact: the zip carries the ROM's
+          # /init (3 bytes changed), which is not ours to hand out, so the
+          # exposure window is cut to a day.
+          retention-days: 1
