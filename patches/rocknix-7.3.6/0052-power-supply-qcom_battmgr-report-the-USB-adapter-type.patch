@@ -1,0 +1,20 @@
+Subject: [PATCH] power: supply: qcom_battmgr: report the USB adapter type
+
+Linux 7.3.6 already did the USB_TYPE -> USB_ADAP_TYPE rename; only the
+clamp remains: values above POWER_SUPPLY_USB_TYPE_APPLE_BRICK_ID are
+forced to POWER_SUPPLY_USB_TYPE_UNKNOWN.
+---
+--- a/drivers/power/supply/qcom_battmgr.c
++++ b/drivers/power/supply/qcom_battmgr.c
+@@ -1541,7 +1541,10 @@
+ 			battmgr->usb.current_limit = le32_to_cpu(resp->intval.value);
+ 			break;
+ 		case USB_ADAP_TYPE:
+-			battmgr->usb.usb_type = le32_to_cpu(resp->intval.value);
++			val = le32_to_cpu(resp->intval.value);
++			if (val > POWER_SUPPLY_USB_TYPE_APPLE_BRICK_ID)
++				val = POWER_SUPPLY_USB_TYPE_UNKNOWN;
++			battmgr->usb.usb_type = val;
+ 			break;
+ 		default:
+ 			dev_warn(battmgr->dev, "unknown property %#x\n", property);

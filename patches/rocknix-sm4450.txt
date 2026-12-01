@@ -46,8 +46,6 @@
 
 # --- PHYs: USB3/DP combo, UFS
 0040-phy-qcom-qmp-combo-add-sm4450.patch
-0041-phy-qcom-qmp-combo-correct-v4-dp-pre-emphasis.patch
-0042-phy-qcom-qmp-combo-prevent-pm-runtime-suspend-at-boot.patch
 0043-phy-qcom-qmp-ufs-add-sm4450.patch
 
 # --- console / serial

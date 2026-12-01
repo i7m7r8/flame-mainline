@@ -111,6 +111,23 @@ jobs:
             >> "$GITHUB_WORKSPACE/rocknix-ref.txt"
           cat "$GITHUB_WORKSPACE/rocknix-ref.txt"
 
+      - name: Overlay 7.3.6 patch reworks
+        run: |
+          set -euo pipefail
+          # The ROCKNIX series at the pinned ref was cut against an older
+          # 7.x tree. Five of its patches were reworked in-tree for 7.3.6
+          # (patches/rocknix-7.3.6/): 0009 display (UBWC table rewrite),
+          # 0022 + 0060-reg regulator PBS, 0030 ASoC I2S clock, 0052 battmgr
+          # clamp. Each was verified with patch --dry-run on pristine 7.3.6.
+          # Overlay them onto the fetched series before applying; the list
+          # in patches/rocknix-sm4450.txt already drops 0041/0042, which
+          # upstream absorbed.
+          for f in "$GITHUB_WORKSPACE"/patches/rocknix-7.3.6/*.patch; do
+            [ -e "$f" ] || continue
+            cp "$f" "$PATCHDIR/$(basename "$f")"
+            echo "overlay: $(basename "$f")"
+          done
+
       - name: Apply patch series
         run: |
           set -uo pipefail
@@ -134,7 +151,16 @@ jobs:
             out=$(patch -p1 -N -f --dry-run -i "$1" 2>&1)
             rc=$?
             if [ "$rc" -ne 0 ]; then
-              if printf '%s\n' "$out" | grep -qE 'Reversed \(or previously applied\)|Skipping patch'; then
+              # "Skipping patch." is NOT an already-applied signal: patch prints
+              # it for a missing file too ("can't find file to patch ... No file
+              # to patch.  Skipping patch."), which the old grep folded into
+              # "already". Only the explicit "Reversed (or previously applied)"
+              # line means the patch is already in the tree; a missing file is
+              # a reject, checked first so it can never match the already-test.
+              if printf '%s\n' "$out" | grep -qE "can't find file to patch|No file to patch"; then
+                printf 'REJECT    %s (file to patch not found)\n%s\n' "$2" "$out" | tee -a "$rep"
+                rejected=$((rejected+1))
+              elif printf '%s\n' "$out" | grep -qE 'Reversed \(or previously applied\)'; then
                 echo "already   $2" >> "$rep"
                 already=$((already+1))
               else
