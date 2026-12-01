@@ -1,5 +1,16 @@
-cc38f4951ebd12137caef95a6b7ddb91715634bc558ec577e2d0e1c42b749f8b  ramdisk.img
+6822c32c2cefb469f7031792d7e209d393ab0b455993e4ca3db8216ccba6ff87  ramdisk.img
 # ROM first stage: the generic ramdisk section of Infinity X Android 17
-# boot.img, held in the private i7m7r8/flame-stock repo and fetched by CI. This
-# hash is the only thing about it that can be public. sha256sum -c format, so
-# `sha256sum -c config/stock-ramdisk.sha256` works next to the download.
+# boot.img (SPL 2026-11), held in the private i7m7r8/flame-stock repo and
+# fetched by CI. This hash is the only thing about it that can be public.
+# sha256sum -c format, so `sha256sum -c config/stock-ramdisk.sha256` works
+# next to the download.
+#
+# This is the hash of the ramdisk section AS STORED in boot.img (LZ4 legacy
+# frame, 2,897,261 bytes), not of the decompressed cpio (5,503,488 bytes,
+# sha256 e0d8029e9dea644c3f8853cb57f2b669512bbbf5f84220f4dff2e26603bb86d1).
+# The /init inside it is 3,356,536 bytes, sha256
+# 3d98a44f48ec140f8227e326f9895a8fb20235e32b694559b534038223b1b0d7 - the
+# 2026-11 entry in tools/patch_init_module_fatal.py (re-derived in
+# fix/work-rom/ROM-REPORT.md). Replaces the 2026-10 hash
+# cc38f4951ebd12137caef95a6b7ddb91715634bc558ec577e2d0e1c42b749f8b, whose
+# /init was 2,763,568 bytes with the veto at 0x31b3f0.
