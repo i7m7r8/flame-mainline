@@ -847,7 +847,7 @@
 	};
 
 	remoteproc_adsp: remoteproc@3000000 {
-		compatible = "qcom,sm4450-adsp-pas";
+		compatible = "qcom,milos-adsp-pas";
 		reg = <0x0 0x03000000 0x0 0x10000>;
 
 		interrupts-extended = <&pdc 6 IRQ_TYPE_EDGE_RISING>,
@@ -1010,7 +1010,7 @@
 	};
 
 	remoteproc_wpss: remoteproc@8a00000 {
-		compatible = "qcom,sm4450-wpss-pas";
+		compatible = "qcom,milos-wpss-pas";
 		reg = <0x0 0x08a00000 0x0 0x10000>;
 
 		interrupts-extended = <&intc GIC_SPI 587 IRQ_TYPE_EDGE_RISING>,
