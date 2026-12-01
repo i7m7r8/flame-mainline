@@ -209,6 +209,9 @@ jobs:
           set -euo pipefail
           cd "$SRC"
           cp "$GITHUB_WORKSPACE/dts/sm4450-xiaomi-flame.dts" arch/arm64/boot/dts/qcom/
+          # The touch-SPI variant is #included by the board DTS, so it has
+          # to be copied too (it is not a dtb target of its own).
+          cp "$GITHUB_WORKSPACE/dts/sm4450-xiaomi-flame-touch-spi-variant.dtsi" arch/arm64/boot/dts/qcom/
           python3 - <<'PY'
           import re
           p = 'arch/arm64/boot/dts/qcom/Makefile'

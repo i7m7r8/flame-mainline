@@ -19,13 +19,18 @@
  *     mainline consumer (the driver only uses reset gpio92) - if the
  *     panel stays dark, that sequencing is the first suspect.
  *     Backlight is DCS 0x51 per the vendor panel node.
- *   - touch: focaltech@38 on i2c, not Novatek on SPI. Bound through edt-ft5x06
- *     with our own "focaltech,ft8726" match entry (patches/local/manifest).
- *     This is a try, not a proven fit: the part is an FTS-family controller -
- *     the vendor driver in the ramdisk is focaltech_spi.ko, whose frame format
- *     (fts_input_report_b) is not what edt-ft5x06 parses - so if nothing but
- *     resets and no coordinates show up on device, the fallback is porting the
- *     FTS protocol parser rather than tweaking the ranges.
+ *   - touch: SPI, settled from the fastboot ROM 2026-12-01 (HyperOS
+ *     3.0.303): vendor_boot ships focaltech_spi.ko + nt36xxx_spi.ko and
+ *     NO I2C touch .ko; the ROM dtbo fragment@89 touch@0 (SPI,
+ *     coords 719x1639 = the c3f panel) is the active path and
+ *     fragment@22 focaltech@38 (I2C, 1080x2408 = the FHD panel) is
+ *     dead code for this build. The I2C touchscreen@38 node is deleted
+ *     and dts/sm4450-xiaomi-flame-touch-spi-variant.dtsi is included
+ *     instead (SE1 becomes SPI, irq gpio34, reset gpio98, 9.6 MHz).
+ *     DRIVER STILL OPEN: mainline has no "novatek,NVT-ts-spi" or
+ *     "focaltech,fts" SPI binding (upstream nt36xxx/focaltech are
+ *     I2C-only) - driving the node needs the downstream SPI driver
+ *     ported or an upstream extension; see the variant file.
  *   - regulators: diffed against flame's vendor DT 2026-12-01
  *     (Ravelin 4Gb base DTB + Flame QRD dtbo, fdtget-verified): 29 of 32
  *     RPMH rails match; pm8010 l1 (530000-864000) and l4 (min 2600000)
@@ -2058,12 +2063,6 @@
 		bias-disable;
 	};
 
-	touch_default: touch-default-state {
-		pins = "gpio12", "gpio13";
-		function = "gpio";
-		drive-strength = <8>;
-		bias-pull-up;
-	};
 
 	wcd_default: wcd-default-state {
 		pins = "gpio96";
@@ -2340,37 +2339,13 @@
 		#size-cells = <0>;
 		status = "okay";
 
-		/* vendor: focaltech@38 on qcom,qupv3_0's i2c@984000, ic-type
-		 * 0x8726081c -> FT8726, 10 touch points, irq gpio13 falling,
-		 * reset gpio12. */
-		touchscreen@38 {
-			compatible = "focaltech,ft8726";
-			reg = <0x38>;
-
-			interrupt-parent = <&tlmm>;
-			interrupts = <13 IRQ_TYPE_EDGE_FALLING>;
-			reset-gpios = <&tlmm 12 GPIO_ACTIVE_LOW>;
-
-			touchscreen-size-x = <1080>;
-			touchscreen-size-y = <2408>;
-			/* Not the panel: 720x1640 is the panel. These are the
-			 * vendor DT's focaltech,display-coords, the range the IC
-			 * firmware reports into, and stock neither rescales nor
-			 * derives it from the panel - fts_input_report_b pushes
-			 * the raw values and fts_ts_probe_entry hands those same
-			 * 1080/2408 to input_set_abs_params. The 3:2 squeeze to
-			 * screen pixels is InputReader normalising against the
-			 * range the device declares, so declaring 720/1640 here
-			 * would clamp every touch past two thirds of the display.
-			 * They also have to be here at all: edt-ft5x06 first sets
-			 * the range from its own num_x * 64 panel-dimension
-			 * register read, which an fts-protocol part need not
-			 * populate sensibly, and touchscreen_parse_properties
-			 * only overrides that when the size cells are present. */
-
-			pinctrl-0 = <&touch_default>;
-			pinctrl-names = "default";
-		};
+		/* Touch is SPI on this build, not I2C (ROM-settled 2026-12-01):
+		 * the I2C focaltech@38 node that used to sit here is deleted;
+		 * the SPI node lives in
+		 * sm4450-xiaomi-flame-touch-spi-variant.dtsi, which also
+		 * disables this i2c1 controller (SE1 is one function at a
+		 * time). The deleted node's 1080x2408 coords were the FHD
+		 * panel's, not flame's 720x1640. */
 	};
 
 	/* Anbernic joypad MCU deleted 2026-12-01 (work-dts): the RG55G1
@@ -3592,3 +3567,8 @@
 		      <0x0 0x80000000 0x0 0x6a680000>;
 	};
 };
+
+/* Touch SPI variant: included last so its &i2c1 / &qupv3_id_1
+ * references resolve (those labels are defined above). See the
+ * variant file header for the ROM evidence. */
+#include "sm4450-xiaomi-flame-touch-spi-variant.dtsi"

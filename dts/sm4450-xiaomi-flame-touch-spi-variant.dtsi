@@ -38,37 +38,37 @@
  *     focaltech_ts_fw_hkc.bin (sha256 8cb4aa31...), novatek_ts_fw_boe/txd/
  *     xinli/xl7.bin. Which one the SPI IC loads depends on the panel vendor.
  *
+ * SETTLED 2026-12-01 (fastboot ROM, HyperOS 3.0.303) — this fragment is
+ * APPLIED (included from sm4450-xiaomi-flame.dts, I2C touchscreen@38
+ * deleted): the ROM's vendor_boot ships focaltech_spi.ko +
+ * nt36xxx_spi.ko and NO I2C touch .ko, and the ROM dtbo fragment@89
+ * (SPI, 719x1639) is the active path while fragment@22 (I2C,
+ * 1080x2408) is dead code for this build. The live device's
+ * /proc/interrupts + /sys/kernel/debug/gpio are still the final
+ * confirmation, but the ROM evidence is decisive for the DTS side.
+ *
  * OPEN QUESTIONS — this fragment is UNPROVEN ON DEVICE:
- *   1. Which touch is on the user's 2411DRN47I: SPI (this fragment) or I2C
- *      (the repo's touchscreen@38)? The SPI node's coords match the c3f
- *      panel and only SPI touch drivers ship in vendor_boot, which leans
- *      SPI — but it is not settled. Deciding evidence: the live device's
- *      /proc/interrupts and /sys/kernel/debug/gpio, or the applied dtbo on
- *      the running ROM (cat /sys/firmware/devicetree/base/... or
- *      /proc/device-tree).
- *   2. The vendor overlay's own `interrupts = <13 2>` cell contradicts the
- *      *-gpio properties (irq 34). The fragment uses 34, the value the
- *      downstream focaltech_spi/nt36xxx_spi drivers actually consume via
- *      their *-gpio properties; 13 is the I2C variant's irq and looks like a
- *      templating leftover. If the live DT shows 13, change the interrupts
- *      cell and the irq-gpios below to 13.
- *   3. Driver binding: mainline has no "novatek,NVT-ts-spi" or
+ *   1. The vendor overlay's own `interrupts = <13 2>` cell contradicts
+ *      the *-gpio properties (irq 34). The fragment uses 34, the value
+ *      the downstream focaltech_spi/nt36xxx_spi drivers actually consume
+ *      via their *-gpio properties; 13 is the I2C variant's irq and
+ *      looks like a templating leftover. If the live DT shows 13,
+ *      change the interrupts cell and the irq-gpios below to 13.
+ *   2. Driver binding: mainline has no "novatek,NVT-ts-spi" or
  *      "focaltech,fts" SPI binding. Upstream nt36xxx is I2C-only and
  *      focaltech_ts is I2C-only. Driving this node needs either the
- *      downstream nt36xxx_spi.ko / focaltech_spi.ko ported, or an upstream
- *      driver extension. The DTS side is ready; the driver side is not.
- *   4. Bias: the vendor sets per-lane bias (miso/cs pull-up, mosi/clk
- *      pull-down). Mainline pinctrl states are per-state, so the fragment
- *      below uses bias-pull-up for the whole default state and notes the
- *      split; split it into two states if the link proves flaky.
- *   5. DMA protocol: QCOM_GPI_SPI is the upstream constant for spi-geni
- *      (include/dt-bindings/dma/qcom-gpi.h); the repo's DTS only uses
- *      QCOM_GPI_I2C today, so confirm the header provides it in the 7.x
- *      tree the port builds against.
+ *      downstream nt36xxx_spi.ko / focaltech_spi.ko ported, or an
+ *      upstream driver extension. The DTS side is ready; the driver
+ *      side is not.
+ *   3. Bias: the vendor sets per-lane bias (miso/cs pull-up, mosi/clk
+ *      pull-down). Mainline pinctrl states are per-state, so the
+ *      fragment below uses bias-pull-up for the whole default state
+ *      and notes the split; split it into two states if the link
+ *      proves flaky.
+ *   4. DMA protocol: QCOM_GPI_SPI is confirmed present in 7.3.6
+ *      (include/dt-bindings/dma/qcom-gpi.h: QCOM_GPI_SPI = 1).
  *
- * To apply: include this file from sm4450-xiaomi-flame.dts (or paste it in),
- * delete/disable the touchscreen@38 node under &i2c1, and build with the
- * touch driver from (3). Status: PATCH-READY (DTS side), UNPROVEN ON DEVICE.
+ * Status: APPLIED (DTS side), UNPROVEN ON DEVICE (driver + live DT).
  */
 
 /* SE1 becomes SPI: the I2C controller at the same address must go. */
