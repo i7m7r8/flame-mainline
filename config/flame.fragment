@@ -416,7 +416,18 @@ CONFIG_PSTORE_BLK_PMSG_SIZE=0  # CI trigger comment
 # KMSG_DUMP_SHUTDOWN - with the default of 2 the record was filtered out and  # CI trigger comment
 # the partition kept whatever the previous boot left there.  # CI trigger comment
 CONFIG_PSTORE_BLK_MAX_REASON=4  # CI trigger comment
-# CONFIG_PSTORE_RAM is not set  # CI trigger comment
+# 2026-12-01: stock logs via ramoops, not pstore_blk - the vendor DTB
+# carries ramoops@80d00000 (2 MiB) and the stock kernel config is
+# CONFIG_PSTORE_RAM=y / PSTORE_BLK not set. Enable the RAM backend so a
+# panic/oops before late_initcall is still recorded in DRAM; the
+# ramoops@80d00000 node is already in dts/sm4450-xiaomi-flame.dts
+# (reserved-memory, no-map). pstore holds ONE backend and ramoops
+# registers at subsys_initcall, before pstore_blk at late_initcall, so
+# the block backend below stays in the config only as a secondary
+# fallback and will not attach while ramoops is enabled. Read the ring
+# back from recovery before booting stock, whose own ramoops driver
+# re-initialises the ring header at probe.
+CONFIG_PSTORE_RAM=y  # CI trigger comment
   # CI trigger comment
 # ---- networking  # CI trigger comment
 CONFIG_NET=y  # CI trigger comment
