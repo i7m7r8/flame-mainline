@@ -19,6 +19,17 @@ drivers/input/touchscreen/Makefile | ^obj-\$\(CONFIG_TOUCHSCREEN_NOVATEK_NVT_TS\
 
 drivers/input/touchscreen/Kconfig | module will be called novatek-nvt-ts\.$ | after | TOUCHSCREEN_NOVATEK_NVT_TS_SPI | \nconfig TOUCHSCREEN_NOVATEK_NVT_TS_SPI\n\ttristate "Novatek NT36528A SPI touchscreen support"\n\tdepends on SPI\n\thelp\n\t  Say Y here if you have a Novatek NT36528A SPI touchscreen, as\n\t  fitted to the Xiaomi Redmi 14C 5G / POCO M7 5G (flame) on the\n\t  QUPV3 SE1 SPI bus.\n\n\t  To compile this driver as a module, choose M here: the\n\t  module will be called novatek-nvt-ts-spi.\n
 
+# FocalTech FT8057M SPI touchscreen (flame): the driver is a fresh
+# mainline-style port in files/ (protocol from the downstream ft8057m_spi
+# driver + vendor dtbo fragment@89, no downstream code copied); these two
+# lines build and select it. The Kconfig anchor is the upstream EDT
+# FocalTech driver's module line, which the new entry follows. Upstream
+# 7.3.6 has no focaltech_ts.c at all (it was removed from mainline), so
+# the EDT FT5x06 driver is the closest in-tree relative.
+drivers/input/touchscreen/Makefile | ^obj-\$\(CONFIG_TOUCHSCREEN_EDT_FT5X06\)\s*\+= edt-ft5x06\.o$ | after | TOUCHSCREEN_FOCALTECH_FTS_SPI | obj-$(CONFIG_TOUCHSCREEN_FOCALTECH_FTS_SPI)\t+= focaltech-fts-spi.o
+
+drivers/input/touchscreen/Kconfig | module will be called edt-ft5x06\.$ | after | TOUCHSCREEN_FOCALTECH_FTS_SPI | \nconfig TOUCHSCREEN_FOCALTECH_FTS_SPI\n\ttristate "FocalTech FT8057M SPI touchscreen support"\n\tdepends on SPI\n\thelp\n\t  Say Y here if you have a FocalTech FT8057M SPI touchscreen, as\n\t  fitted to the Xiaomi Redmi 14C 5G / POCO M7 5G (flame) on the\n\t  QUPV3 SE1 SPI bus.\n\n\t  To compile this driver as a module, choose M here: the\n\t  module will be called focaltech-fts-spi.\n
+
 # The handover hook. Four rules, because the object has to be built, the option
 # has to exist, and the two jobs have two different call sites.
 #

@@ -49,9 +49,16 @@
  * /proc/interrupts + /sys/kernel/debug/gpio are still the final
  * confirmation. Driver binding: the Novatek NT36528A SPI driver is
  * ported (patches/local/files/drivers/input/touchscreen/
- * novatek-nvt-ts-spi.c, CONFIG_TOUCHSCREEN_NOVATEK_NVT_TS_SPI); the
- * FocalTech SPI driver is still unported, so a FocalTech panel stays
- * unbound until then.
+ * novatek-nvt-ts-spi.c, CONFIG_TOUCHSCREEN_NOVATEK_NVT_TS_SPI) and
+ * the FocalTech FT8057M SPI driver is ported too
+ * (patches/local/files/drivers/input/touchscreen/focaltech-fts-spi.c,
+ * CONFIG_TOUCHSCREEN_FOCALTECH_FTS_SPI). The Novatek driver binds the
+ * first compatible and probes first; if its trim-ID check fails with
+ * -ENODEV, the SPI core tries this driver, which only binds when its
+ * own boot-ID + chip-ID checks pass. The FocalTech driver hardcodes
+ * IRQF_TRIGGER_FALLING at request time (the downstream driver does
+ * the same) because the DT `interrupts` cell below carries
+ * EDGE_RISING for the Novatek path.
  *
  * OPEN QUESTIONS — this fragment is UNPROVEN ON DEVICE:
  *   1. Bias: the vendor sets per-lane bias (miso/cs pull-up, mosi/clk
