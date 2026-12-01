@@ -10,9 +10,15 @@
  *   - memory: the /memory node below is a placeholder; the bootloader is
  *     expected to fix it up from SMEM, same as it does for sky.
  *   - panel: flame uses the 720x1640 "c3f" panel, not sky's 1080x2460
- *     m19; DSI/panel nodes are inherited from sky and must be replaced with
- *     timings from the vendor DT (c3f fragment) before enabling mdss.
- *     Backlight is a KTD3136 on i2c (no mainline driver).
+ *     m19. The panel@0 node under mdss_dsi0 already binds the c3f
+ *     driver; its timings are verified against the vendor dtbo (see the
+ *     note at "TODO MDSS" below): the driver mode matches the 43_02_0a
+ *     /0g lot exactly, but the other lots (37_02_0b, 46_03_0c, 35_02_0d)
+ *     differ, so the lot on the handset must be read back on device.
+ *     Vendor lcm-enp (26) / lcm-enn (27) / esd-irq (33) have no
+ *     mainline consumer (the driver only uses reset gpio92) - if the
+ *     panel stays dark, that sequencing is the first suspect.
+ *     Backlight is DCS 0x51 per the vendor panel node.
  *   - touch: focaltech@38 on i2c, not Novatek on SPI. Bound through edt-ft5x06
  *     with our own "focaltech,ft8726" match entry (patches/local/manifest).
  *     This is a try, not a proven fit: the part is an FTS-family controller -
@@ -20,15 +26,23 @@
  *     (fts_input_report_b) is not what edt-ft5x06 parses - so if nothing but
  *     resets and no coordinates show up on device, the fallback is porting the
  *     FTS protocol parser rather than tweaking the ranges.
- *   - regulators: inherited from the sky/RG55G1 files; must be diffed
- *     against flame's vendor DT before enabling UFS/display/GPU.
- *   - anbernic-only peripherals (fan, hall sensor, joypad, RGB LEDs, WCN3950
- *     nodes inherited from sky) are still present and must be deleted or
- *     disabled.
- *   - Wi-Fi/BT: flame is a WCN3990 combo (vendor DT icnss@22800000 with
- *     WPSS firmware, BT firmware cherokee/crbtfw). Sky's wcn6750 nodes stay
- *     disabled; the correct mainline driver is chosen in M4 once the
- *     firmware partition layout is read back.
+ *   - regulators: diffed against flame's vendor DT 2026-12-01
+ *     (Ravelin 4Gb base DTB + Flame QRD dtbo, fdtget-verified): 29 of 32
+ *     RPMH rails match; pm8010 l1 (530000-864000) and l4 (min 2600000)
+ *     corrected, pm8010 l5 has no vendor min/max (left as-is, unproven).
+ *     Display vddio/extvdd enable GPIOs are PM7250B 11/12, not PM6450;
+ *     extvdd is 1.3 V, not 1.2 V. See DTS-REPORT.md (work-dts).
+ *   - anbernic-only peripherals removed 2026-12-01 (work-dts):
+ *     the joypad MCU (spi3 joystick@0), its gpio_joypad pinctrl, and the
+ *     sky wcn6750 wifi/bt nodes are deleted; fan, hall sensor,
+ *     singleadc-joypad, RGB LEDs and WCN3950 nodes were already absent
+ *     (only stale comments remained, also removed). Vendor-DT citations
+ *     in DTS-REPORT.md (work-dts).
+ *   - Wi-Fi/BT: flame is a WCN3990 combo (vendor dtbo fragment@48
+ *     qcom,icnss@22800000 + fragment@43 bt_wcn3990, firmware cherokee/
+ *     crbtfw). Sky's wcn6750 nodes are deleted (wrong for flame); the
+ *     correct mainline driver is chosen in M4 once the firmware
+ *     partition layout is read back.
  *   - UFS inline crypto is described (crypto@1d88000 + qcom,ice), but whether
  *     its hardware key manager answers the wrapped-key SCM calls on this
  *     firmware is an on-device question; see the note at that node.
@@ -90,28 +104,14 @@
 	};
 
 	/*
-	 * Joypad MCU rails. The stock DT drives these as plain GPIOs from the
-	 * singleadc-joypad node (hall-power-ctl0, mcu-3v3-power-ctl1,
-	 * rgb-power-gpio); they are modelled as fixed regulators here so the
-	 * joypad node can take normal supply phandles.
+	 * Anbernic-only peripherals removed 2026-12-01 (work-dts): the RG55G1
+	 * fan (gcc_gp2_clk on gpio30, tach gpio93), hall sensor, singleadc
+	 * joypad (hall-power-ctl0, mcu-3v3-power-ctl1, rgb-power-gpio) and
+	 * RGB LEDs do not exist on flame - no matching node in the Ravelin
+	 * 4Gb base DTB or the Flame QRD dtbo (see DTS-REPORT.md). The
+	 * fixed-regulator nodes that used to model the joypad rails were
+	 * already gone; only these comments remained.
 	 */
-
-
-
-
-
-
-
-
-	/*
-	 * The stock DT clocks the fan from gcc_gp2_clk on gpio30 at 10 kHz
-	 * (period 100us) rather than from an LPG channel, so there is no PMIC
-	 * PWM to reference here as on the Retroid Pocket Classic. gpio30 is
-	 * driven as a software PWM instead; tach is on gpio93.
-	 */
-
-
-
 
 	gpio_keys: gpio-keys {
 		compatible = "gpio-keys";
@@ -126,21 +126,6 @@
 			wakeup-source;
 		};
 	};
-
-	/*
-	 * Digital buttons are plain GPIOs; the analog axes come from the MCU on
-	 * spi3. GPIO numbers and the power rails are the stock values, and match
-	 * lualiliu's independently derived joypad DT. The tuning is not: at the
-	 * stock 100 the sticks reach only 61-77% of full scale, and the stock
-	 * trigger 200 saturates at 57% of the pull. Measured on one unit, then
-	 * rounded up and made symmetric per axis so the values carry only "this
-	 * model is short" and not one sample's mechanical lean. Under-scaling
-	 * leaves full deflection unreachable; over-scaling only clamps a little
-	 * travel at the stop.
-	 */
-
-
-
 
 	pmic_glink: pmic-glink {
 		compatible = "xiaomi,flame", "qcom,sm4450", "qcom,ravelin";
@@ -357,7 +342,11 @@
 };
 
 &apps_rsc {
-	/* Voltage constraints extracted from the live parrot (RP Classic) DT */
+	/* Voltage constraints diffed 2026-12-01 against flame's own vendor DT
+	 * (Ravelin 4Gb base DTB, fdtget-verified; the Flame QRD dtbo carries
+	 * no rpmh-regulator overrides). 29 of 32 rails match the vendor
+	 * values exactly; pm8010 l1/l4 below were corrected to the vendor
+	 * values, pm8010 l5 has no vendor min/max and is left as-is. */
 	regulators-0 {
 		compatible = "qcom,pm6450-rpmh-regulators";
 		qcom,pmic-id = "b";
@@ -533,8 +522,9 @@
 
 		vreg_l1e_0p53: ldo1 {
 			regulator-name = "vreg_l1e_0p53";
-			regulator-min-microvolt = <528000>;
-			regulator-max-microvolt = <536000>;
+			/* vendor: regulator-pm8010-l1, min 0x81650, max 0xd2f00 */
+			regulator-min-microvolt = <530000>;
+			regulator-max-microvolt = <864000>;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 		vreg_l3e_2p7: ldo3 {
@@ -545,7 +535,8 @@
 		};
 		vreg_l4e_3p0: ldo4 {
 			regulator-name = "vreg_l4e_3p0";
-			regulator-min-microvolt = <3000000>;
+			/* vendor: regulator-pm8010-l4, min 0x27ac40 (max already matched) */
+			regulator-min-microvolt = <2600000>;
 			regulator-max-microvolt = <3312000>;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
@@ -574,7 +565,41 @@
 	clocks = <&rpmhcc RPMH_CXO_CLK>, <&gcc GCC_GPLL0>;
 };
 
-/* TODO MDSS */
+/*
+ * Panel timings, derived exactly from the vendor dtbo (Flame QRD dtbo
+ * 00_id0.dtb, msm-id 0x238, board-id 0x2000b) and checked against the
+ * panel@0 node below and the c3f driver (panel-xiaomi-c3f.c).
+ * Six c3f lots exist; the driver implements the 43_02_0a/0g lot:
+ *
+ *   lot 43_02_0a / 43_02_0g (fragment@131/@139, bl-lcd 1):
+ *     720x1640, h fp 25 / pulse 3 / bp 89 (htotal 837),
+ *     v fp 331 / pulse 2 / bp 20 (vtotal 1993), 120 Hz,
+ *     pixel clock 837*1993*120 = 200.178 MHz (driver: 200177 kHz),
+ *     phy timings [00 28 0a 0b 1b 1a 0a 0b 0a 02 04 00 21 0f],
+ *     reset tlmm 92 seq <0 5><1 5><0 5><1 10>, lcm-enp 26, lcm-enn 27,
+ *     esd-err-irq 33, te-pin-select 1, 4 lanes lane_map_0123,
+ *     dsi_video_mode, non_burst_sync_event, rgb_swap_rgb, 24 bpp,
+ *     bl DCS 0x51, min 7 / max 4095, qcom,mdss-dsi-bl-inverted-dbv.
+ *   lot 37_02_0b (fragment@133, bl-lcd 2): h 22/4/60 (806),
+ *     v 329/4/16 (1989), 192.38 MHz, phy [00 26 0a 0a 1b 19 ... 20 0f].
+ *   lot 46_03_0c (fragment@135, bl-lcd 3): h 38/4/12 (774),
+ *     v 319/4/26 (1989), 184.74 MHz, phy [00 24 0a 0a 1a 18 ... 1e 0f],
+ *     reset seq <1 5><0 2><1 10> (different).
+ *   lot 35_02_0d (fragment@137, bl-lcd 2): h 30/4/32 (786),
+ *     v 331/4/18 (1993), 187.98 MHz, phy [00 25 0a 0a 1b 18 ... 1f 0f].
+ *   lot "null" (fragment@141): placeholder, phy timings all 01/00.
+ *
+ * The panel@0 node below already matches the vendor facts it can
+ * carry: reset-gpios tlmm 92 ACTIVE_LOW (vendor reset 0x5c, driver
+ * inverts via ACTIVE_LOW), vddio 1.8 V, extdvdd 1.3 V, lab 5.5 V
+ * (vendor lab 5.4-5.6 V), ibb 4.6-6.0 V (vendor ibb 5.4-5.6 V).
+ * Not wired: lcm-enp 26 / lcm-enn 27 / esd-err-irq 33 - the vendor
+ * panel node names them, but the mainline driver only requests the
+ * reset GPIO, and the vendor dtbo carries no pinctrl for them. Which
+ * lot is on the handset is read back on device (panel ID); do not
+ * assume 0a/0g until then. Full lot table and citations in
+ * DTS-REPORT.md (work-dts).
+ */
 &dispcc {
 	clocks = <&rpmhcc RPMH_CXO_CLK>,
 		 <&rpmhcc RPMH_CXO_CLK_A>,
@@ -2028,39 +2053,11 @@
 	status = "okay";
 };
 
-&soc {
-	wifi: wifi@22800000 {
-		compatible = "qcom,wcn6750-wifi";
-		reg = <0x0 0x22800000 0x0 0x800000>;
-		reg-names = "membase";
-		memory-region = <&wlan_msa_mem>;
-
-		qcom,msa-fixed-perm;
-
-		interrupts = <GIC_SPI 389 IRQ_TYPE_LEVEL_HIGH>,
-			     <GIC_SPI 413 IRQ_TYPE_LEVEL_HIGH>,
-			     <GIC_SPI 416 IRQ_TYPE_LEVEL_HIGH>,
-			     <GIC_SPI 417 IRQ_TYPE_LEVEL_HIGH>,
-			     <GIC_SPI 434 IRQ_TYPE_LEVEL_HIGH>,
-			     <GIC_SPI 435 IRQ_TYPE_LEVEL_HIGH>,
-			     <GIC_SPI 438 IRQ_TYPE_LEVEL_HIGH>,
-			     <GIC_SPI 439 IRQ_TYPE_LEVEL_HIGH>,
-			     <GIC_SPI 440 IRQ_TYPE_LEVEL_HIGH>,
-			     <GIC_SPI 451 IRQ_TYPE_LEVEL_HIGH>,
-			     <GIC_SPI 453 IRQ_TYPE_LEVEL_HIGH>,
-			     <GIC_SPI 454 IRQ_TYPE_LEVEL_HIGH>;
-
-		iommus = <&apps_smmu 0x4c0 0x1>;
-
-		vdd-0.8-cx-mx-supply = <&vreg_l11b_0p348>;
-		vdd-1.8-xo-supply = <&vreg_l23b_1p8>;
-		vdd-1.3-rfa-supply = <&vreg_l14b_1p15>;
-		vdd-3.3-ch0-supply = <&vreg_l7e_3>;
-
-
-		status = "disabled"; /* flame: WCN3990-class combo behind icnss/WPSS */
-	};
-};
+/* sky wcn6750 wifi node deleted 2026-12-01 (work-dts): flame is a
+ * WCN3990 combo - vendor dtbo fragment@48 adds qcom,icnss@22800000
+ * (compatible "qcom,icnss") instead, and the base DTB's qcom,wcn6750
+ * node (status disabled) has no 0x22800000 reg. The wlan_msa_mem
+ * reserved region is kept for the future icnss node (M4). */
 
 &soc {
 	gpi_dma0: dma-controller@900000 {
@@ -2113,18 +2110,11 @@
 			pinctrl-names = "default", "sleep";
 			status = "okay";
 
-			bluetooth: bluetooth {
-				/* flame: WCN3990-class BT (vendor firmware cherokee) */
-				compatible = "qcom,wcn6750-bt";
-				status = "disabled"; /* enable in M4 once the combo chip is identified */
-
-				qcom,bt-vdd-io-supply = <&vreg_l21b_1p8>;
-				qcom,bt-vdd-aon-supply = <&vreg_s7b_1p12>;
-				qcom,bt-vdd-dig-supply = <&vreg_s7b_1p12>;
-				qcom,bt-vdd-rfa1-supply = <&vreg_s9b_1p872>;
-				qcom,bt-vdd-rfa2-supply = <&vreg_s8b_1p352>;
-				max-speed = <3200000>;
-			};
+			/* sky wcn6750-bt child deleted 2026-12-01 (work-dts):
+			 * flame BT is bt_wcn3990 (compatible "qcom,wcn3990",
+			 * vendor dtbo fragment@43, firmware cherokee); the
+			 * uart2 (hsuart0 @0x988000) node itself is kept, the
+			 * BT child is re-added in M4 with the right binding. */
 		};
 	};
 };
@@ -2254,56 +2244,17 @@
 		};
 	};
 
-	/*
-	 * The Retroid Pocket Classic runs a UART on SE3 to talk to its gamepad
-	 * MCU; the RG55G1 runs SPI on the same SE instead. The MCU only carries
-	 * the analog axes - the 16 digital buttons are plain GPIOs, read by the
-	 * singleadc-joypad node below.
-	 */
-	spi3: spi@98c000 {
-		compatible = "qcom,geni-spi";
-		reg = <0x0 0x0098c000 0x0 0x4000>;
-		clocks = <&gcc GCC_QUPV3_WRAP0_S3_CLK>;
-		clock-names = "se";
-		interrupts = <GIC_SPI 604 IRQ_TYPE_LEVEL_HIGH>;
-		interconnects = <&clk_virt MASTER_QUP_CORE_0 QCOM_ICC_TAG_ALWAYS
-				 &clk_virt SLAVE_QUP_CORE_0 QCOM_ICC_TAG_ALWAYS>,
-				<&gem_noc MASTER_APPSS_PROC QCOM_ICC_TAG_ALWAYS
-				 &config_noc SLAVE_QUP_0 QCOM_ICC_TAG_ALWAYS>;
-		interconnect-names = "qup-core", "qup-config";
-		pinctrl-0 = <&qup_spi3_default>;
-		pinctrl-names = "default";
-		#address-cells = <1>;
-		#size-cells = <0>;
-		status = "okay";
-
-		joypad_mcu: joystick@0 {
-			compatible = "mcu,spi_joystick";
-			reg = <0>;
-			spi-max-frequency = <1400000>;
-		};
-	};
+	/* Anbernic joypad MCU deleted 2026-12-01 (work-dts): the RG55G1
+	 * gamepad MCU (mcu,spi_joystick on SE3) has no counterpart on
+	 * flame - the vendor base DTB's spi@98c000 is status disabled with
+	 * no children, and the Flame QRD dtbo never touches SE3. The SE3
+	 * controller itself is not re-added; flame has no SPI peripheral
+	 * on it. */
 };
 
 &tlmm {
-	qup_spi3_default: qup-spi3-default-state {
-		pins = "gpio18", "gpio19", "gpio20", "gpio21";
-		function = "qup0_se3";
-		drive-strength = <2>;
-		bias-disable;
-	};
-
-	gpio_joypad: gpio-joypad-state {
-		pins = "gpio35", "gpio52", "gpio57", "gpio58",
-		       "gpio26", "gpio8", "gpio9", "gpio91",
-		       "gpio33", "gpio47", "gpio60", "gpio27",
-		       "gpio59", "gpio90", "gpio28", "gpio34";
-		function = "gpio";
-		drive-strength = <2>;
-		bias-pull-up;
-		input-enable;
-	};
-
+	/* qup_spi3_default + gpio_joypad pinctrl deleted 2026-12-01
+	 * (work-dts) with the joypad MCU node above. */
 	vol_up_n: vol-up-n-state {
 		pins = "gpio53";
 		function = "gpio";
@@ -3406,16 +3357,22 @@
  */
 
 / {
-	/* Display rails: vendor DT "display_gpio_regulator@0..2" +
-	 * "display_panel_ibb_stub". GPIOs: vddio = PM6450 gpio11,
-	 * extvdd = PM6450 gpio12, avdd = TLMM gpio127, ibb = ABL/labibb.
+	/* Display rails: vendor dtbo "display_gpio_regulator@0..2".
+	 * GPIOs (dtbo00 fragment@10, qcom,pm7250b@2/pinctrl@c000/
+	 * display_panel_supply_ctrl): vddio = PM7250B gpio11,
+	 * extvdd = PM7250B gpio12; avdd = TLMM gpio127 (dtbo00
+	 * fragment@151 display_gpio_regulator@0: gpio 0x7f, 5.5 V);
+	 * ibb = ABL/labibb (vendor lab/ibb 5.4-5.6 V, fragment@143
+	 * dsi_panel_pwr_supply_labibb). extvdd is 1.3 V, not 1.2 V
+	 * (display_gpio_regulator@2: min=max=0x13d620; same value in
+	 * the labibb supply list, entry@1).
 	 */
 	display_panel_vddio: regulator-panel-vddio {
 		compatible = "regulator-fixed";
 		regulator-name = "display_panel_vddio";
 		regulator-min-microvolt = <1800000>;
 		regulator-max-microvolt = <1800000>;
-		gpio = <&pm6450_gpios 11 GPIO_ACTIVE_HIGH>;
+		gpio = <&pm7250b_gpios 11 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
 		regulator-boot-on;
 	};
@@ -3423,9 +3380,9 @@
 	display_panel_extvdd: regulator-panel-extvdd {
 		compatible = "regulator-fixed";
 		regulator-name = "display_panel_extvdd";
-		regulator-min-microvolt = <1200000>;
-		regulator-max-microvolt = <1200000>;
-		gpio = <&pm6450_gpios 12 GPIO_ACTIVE_HIGH>;
+		regulator-min-microvolt = <1300000>;
+		regulator-max-microvolt = <1300000>;
+		gpio = <&pm7250b_gpios 12 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
 		regulator-boot-on;
 	};
