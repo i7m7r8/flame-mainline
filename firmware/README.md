@@ -28,18 +28,50 @@ for driver/reference use only.
 - `touch/` — per-panel-vendor touch firmware (FocalTech HKC, Novatek
   BOE/TXD/Xinli/XL7) + factory-test images and `Conf_MultipleTest.ini`.
 - `wifi/` — flame-specific WCN3990 config overlay
-  (`WCNSS_qcom_cfg_odm.ini`). The ath10k firmware itself (`firmware-6.bin`,
-  flame `board-2.bin`, `wlanmdsp.mbn`) is NOT here — it comes from the
-  fastboot ROM's firmware partitions (see below).
+  (`WCNSS_qcom_cfg_odm.ini`, `WCNSS_qcom_cfg.ini`), supplicant configs
+  (`wpa_supplicant*.conf`, `icm.conf`, `vendor_cmd.xml`), `wigig.ini`,
+  and `wlanmdsp.otaupdate` (a 34-byte marker, not firmware — it points at
+  `/data/vendor/firmware/wlanmdsp.mbn`, which is OTA-provisioned, not in
+  the ROM). The ath10k firmware itself (`firmware-6.bin`, flame
+  `board-2.bin`, `wlanmdsp.mbn`) is NOT here — see below.
 - `audio/` — ACDB calibration + mixer/resource-manager routing XMLs.
+- `modem.mdt` + `modem.b00`–`b30` (root) — modem firmware, carried
+  2026-12-01 from the fastboot ROM's `NON-HLOS.bin` (FAT16 `image/`).
+  The MSS PAS driver loads `modem.mdt`; `mba.mbn` does not exist in the
+  ROM (the MDT loader is the path, no separate MBA).
+- `adsp.mdt` + `adsp.b00`–`b41` (root) — ADSP firmware, same source.
+  The ADSP PAS driver loads `adsp.mdt`.
+- `adrastea/wpss.mdt` + `wpss.b00`–`b10` — WPSS firmware, same source.
+  The WPSS PAS driver loads `adrastea/wpss.mdt` (vendor dtbo
+  fragment@48 overrides the base DTB's `qca6750/wpss.mdt`).
+- `wlan/fw/` — WCN3990 board data, same source: per-region `bd3f*.bin`
+  (default `bd3950*`, China `bd3fcn*`, Global `bd3fgl*`, India `bd3fin*`,
+  Japan `bd3fjp*`), `regdb.bin`, and the `bdwlan.*` board-data family
+  (binary segments + text NV descriptors). The downstream icnss driver
+  loads these from `wlan/fw/`; they are the board's RF calibration, not
+  ath10k firmware.
+- `qca/` — Bluetooth firmware from the fastboot ROM's `BTFM.bin`
+  (FAT16 `image/`): `apbtfw10/11.tlv` + `apnv10/11.bin`,
+  `crbtfw11/20/21.tlv` + `crnv11/20/21.bin`, `cmbtfw13.tlv` +
+  `cmnv13/13s/13t.bin`. Three silicon-revision variants; the driver
+  picks by the version it reads. `btqca.c` requests them as
+  `qca/crbtfw21.tlv`, `qca/crnv21.bin`, etc.
+- `qcom/a710_sqe.fw` + `a710_zap.*` — Adreno 710 firmware from the ROM's
+  vendor image. Flame's GPU is Adreno 613 (`a630_sqe.fw`,
+  `gen6_3_26_0_zap.*`); the a710 files are carried verbatim because the
+  ROM ships them, not because this board uses them.
 
 ## What is NOT here (and why)
 
-- `modem.mbn` / `mba.mbn`, `adsp.mbn`, `cdsp.mbn`, `slpi.mbn`,
-  ath10k `firmware-6.bin` + flame `board-2.bin`, `wlanmdsp.mbn`,
-  `WCNSS_qcom_wlan_nv*.bin`, BT `qca/*` — these live in the fastboot ROM
-  (`modem.img`, `bluetooth.img`, `dsp.img`, `super.img` vendor firmware)
-  and are carried from there, never invented.
+- `cdsp.mbn`, `slpi.mbn`, `wlanmdsp.mbn`, ath10k `firmware-6.bin` +
+  flame `board-2.bin`, `WCNSS_qcom_wlan_nv*.bin` — **not in the fastboot
+  ROM at all** (searched `NON-HLOS.bin`, `BTFM.bin`, `dspso.bin`,
+  `super.img` vendor/system, `persist.img`): no `cdsp.*`, `slpi.*`,
+  `mba.mbn`, `wlanmdsp.mbn`, `firmware-6.bin` or `board-2.bin` filename
+  exists anywhere in the extracted ROM. `wlanmdsp.mbn` is expected at
+  `/data/vendor/firmware/wlanmdsp.mbn` (OTA-provisioned, see
+  `wifi/wlanmdsp.otaupdate`). CDSP/SLPI firmware and the ath10k blobs
+  are a live-device pull only — never invented.
 - `CAMERA_ICP.*`, `vpu20_*`, `sipa.bin` have **no mainline driver in
   7.3.6** — they are carried for a future driver, not for a working
   feature today. Do not imply camera works because these files exist.
