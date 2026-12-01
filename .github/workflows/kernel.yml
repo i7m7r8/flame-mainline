@@ -115,10 +115,12 @@ jobs:
         run: |
           set -euo pipefail
           # The ROCKNIX series at the pinned ref was cut against an older
-          # 7.x tree. Five of its patches were reworked in-tree for 7.3.6
+          # 7.x tree. Six of its patches were reworked in-tree for 7.3.6
           # (patches/rocknix-7.3.6/): 0009 display (UBWC table rewrite),
           # 0022 + 0060-reg regulator PBS, 0030 ASoC I2S clock, 0052 battmgr
-          # clamp. Each was verified with patch --dry-run on pristine 7.3.6.
+          # clamp, 0024 GENI serial (original hunk misapplied under fuzz
+          # into stop_rx_fifo; re-anchored on handle_rx_dma). Each was
+          # verified with patch --dry-run on pristine 7.3.6.
           # Overlay them onto the fetched series before applying; the list
           # in patches/rocknix-sm4450.txt already drops 0041/0042, which
           # upstream absorbed.

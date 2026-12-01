@@ -1,0 +1,43 @@
+From: sunshineinabox <aqemail@gmail.com>
+Subject: [PATCH] serial: qcom-geni: restart RX after the read command terminates itself
+
+Reworked for Linux 7.3.6. The original hunk's context (u32 rx_in / int
+ret above the secondary-active check) is not unique: under patch's
+default fuzz it matched qcom_geni_serial_stop_rx_fifo instead of
+qcom_geni_serial_handle_rx_dma, and the build broke there - rx_in and
+drop are undeclared in stop_rx_fifo, and qcom_geni_serial_start_rx_dma
+is defined after it (CI run #68, drivers/tty/serial/qcom_geni_serial.c
+lines 965-969). Anchor the hunk on the handle_rx_dma signature so it
+can only apply there; start_rx_dma (line 1018), handle_rx_uart and
+geni_se_rx_dma_unprep all exist before it in 7.3.6.
+
+diff -urN a/drivers/tty/serial/qcom_geni_serial.c b/drivers/tty/serial/qcom_geni_serial.c
+--- a/drivers/tty/serial/qcom_geni_serial.c
++++ b/drivers/tty/serial/qcom_geni_serial.c
+@@ -1037,10 +1037,23 @@
+ static void qcom_geni_serial_handle_rx_dma(struct uart_port *uport, bool drop)
+ {
+ 	struct qcom_geni_serial_port *port = to_dev_port(uport);
+ 	u32 rx_in;
+ 
+-	if (!qcom_geni_serial_secondary_active(uport))
++	if (!qcom_geni_serial_secondary_active(uport)) {
++		if (!port->rx_dma_addr)
++			return;
++
++		geni_se_rx_dma_unprep(&port->se, port->rx_dma_addr,
++				      DMA_RX_BUF_SIZE);
++		port->rx_dma_addr = 0;
++
++		rx_in = readl(uport->membase + SE_DMA_RX_LEN_IN);
++		if (rx_in && !drop)
++			handle_rx_uart(uport, rx_in);
++
++		qcom_geni_serial_start_rx_dma(uport);
+ 		return;
++	}
+ 
+ 	if (!port->rx_dma_addr)
+ 		return;
+ 
+ 	dma_sync_single_for_cpu(uport->dev->parent, port->rx_dma_addr,
