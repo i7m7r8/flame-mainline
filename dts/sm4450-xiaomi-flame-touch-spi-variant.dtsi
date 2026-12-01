@@ -1,0 +1,142 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/*
+ * SPI touch variant for flame (Redmi 14C 5G, SM4450) — ALTERNATIVE to the
+ * I2C touch in sm4450-xiaomi-flame.dts. Do NOT apply together with the
+ * touchscreen@38 node on i2c1: both variants target the SAME serial engine,
+ * QUPV3 SE1 (0x984000), and a QUP SE is one function at a time.
+ *
+ * Source (all vendor-grounded, nothing invented):
+ *   - Vendor dtbo overlay 0, fragment@89, target qupv3_se1_spi
+ *     (dtbo/00_id0.dtb; __symbols__: qupv3_se1_spi = "/fragment@89:target:0").
+ *     The I2C variant is fragment@22, target qupv3_se1_i2c — same SE.
+ *   - Vendor base DTB (06 Ravelin 4Gb): spi@984000 (qcom,spi-geni,
+ *     GIC_SPI 602 level-high, GCC_QUPV3_WRAP0_S1_CLK, spi-max-frequency
+ *     50 MHz, status disabled) and qupv3_se1_spi_pins:
+ *       MISO gpio10 qup0_se1_l0, drive 6, pull-up
+ *       MOSI gpio11 qup0_se1_l1, drive 6, pull-down
+ *       CLK  gpio12 qup0_se1_l2, drive 6, pull-down
+ *       CS   gpio13 qup0_se1_l3, drive 6, pull-up
+ *     Note gpio12/gpio13 are the I2C variant's reset/irq lines: the two
+ *     variants reuse the same pins for different roles, which is consistent
+ *     with them being mutually exclusive board variants.
+ *   - Vendor dtbo fragment@89 touch@0 properties, verbatim:
+ *       compatible = "novatek,NVT-ts-spi", "focaltech,fts"
+ *       reg = <0>; spi-max-frequency = <9600000>
+ *       focaltech,display-coords = <0 0 719 1639>  (720x1640, matches the
+ *         c3f panel exactly; the I2C node's 1080x2408 matches the FHD panel)
+ *       focaltech,max-touch-number = <10>
+ *       focaltech,irq-gpio = <&tlmm 34 GPIO_ACTIVE_LOW-ish 0x02>
+ *       focaltech,reset-gpio = <&tlmm 98 0x01>
+ *       novatek,irq-gpio = <&tlmm 34 0x2001>
+ *       novatek,reset-gpio = <&tlmm 98 0x00>
+ *       novatek,mp-support-dt (with novatek-mp-criteria-598D/598E/599A/59A5
+ *         children, not reproduced here)
+ *   - Vendor modules (flame-kernel-src/modules/vendor_boot/): both
+ *     focaltech_spi.ko and nt36xxx_spi.ko exist, so the stock stack can drive
+ *     this node either way; there is no focaltech I2C .ko in vendor_boot.
+ *   - Touch firmware to carry verbatim (proprietary_vendor_xiaomi_flame):
+ *     focaltech_ts_fw_hkc.bin (sha256 8cb4aa31...), novatek_ts_fw_boe/txd/
+ *     xinli/xl7.bin. Which one the SPI IC loads depends on the panel vendor.
+ *
+ * OPEN QUESTIONS — this fragment is UNPROVEN ON DEVICE:
+ *   1. Which touch is on the user's 2411DRN47I: SPI (this fragment) or I2C
+ *      (the repo's touchscreen@38)? The SPI node's coords match the c3f
+ *      panel and only SPI touch drivers ship in vendor_boot, which leans
+ *      SPI — but it is not settled. Deciding evidence: the live device's
+ *      /proc/interrupts and /sys/kernel/debug/gpio, or the applied dtbo on
+ *      the running ROM (cat /sys/firmware/devicetree/base/... or
+ *      /proc/device-tree).
+ *   2. The vendor overlay's own `interrupts = <13 2>` cell contradicts the
+ *      *-gpio properties (irq 34). The fragment uses 34, the value the
+ *      downstream focaltech_spi/nt36xxx_spi drivers actually consume via
+ *      their *-gpio properties; 13 is the I2C variant's irq and looks like a
+ *      templating leftover. If the live DT shows 13, change the interrupts
+ *      cell and the irq-gpios below to 13.
+ *   3. Driver binding: mainline has no "novatek,NVT-ts-spi" or
+ *      "focaltech,fts" SPI binding. Upstream nt36xxx is I2C-only and
+ *      focaltech_ts is I2C-only. Driving this node needs either the
+ *      downstream nt36xxx_spi.ko / focaltech_spi.ko ported, or an upstream
+ *      driver extension. The DTS side is ready; the driver side is not.
+ *   4. Bias: the vendor sets per-lane bias (miso/cs pull-up, mosi/clk
+ *      pull-down). Mainline pinctrl states are per-state, so the fragment
+ *      below uses bias-pull-up for the whole default state and notes the
+ *      split; split it into two states if the link proves flaky.
+ *   5. DMA protocol: QCOM_GPI_SPI is the upstream constant for spi-geni
+ *      (include/dt-bindings/dma/qcom-gpi.h); the repo's DTS only uses
+ *      QCOM_GPI_I2C today, so confirm the header provides it in the 7.x
+ *      tree the port builds against.
+ *
+ * To apply: include this file from sm4450-xiaomi-flame.dts (or paste it in),
+ * delete/disable the touchscreen@38 node under &i2c1, and build with the
+ * touch driver from (3). Status: PATCH-READY (DTS side), UNPROVEN ON DEVICE.
+ */
+
+/* SE1 becomes SPI: the I2C controller at the same address must go. */
+&i2c1 {
+	status = "disabled";
+};
+
+&qupv3_id_1 {
+	spi1: spi@984000 {
+		compatible = "qcom,geni-spi";
+		reg = <0x0 0x00984000 0x0 0x4000>;
+		clocks = <&gcc GCC_QUPV3_WRAP0_S1_CLK>;
+		clock-names = "se";
+		interrupts = <GIC_SPI 602 IRQ_TYPE_LEVEL_HIGH>;
+		dmas = <&gpi_dma0 0 1 QCOM_GPI_SPI>,
+		       <&gpi_dma0 1 1 QCOM_GPI_SPI>;
+		dma-names = "tx", "rx";
+		interconnects = <&clk_virt MASTER_QUP_CORE_0 QCOM_ICC_TAG_ALWAYS
+				 &clk_virt SLAVE_QUP_CORE_0 QCOM_ICC_TAG_ALWAYS>,
+				<&gem_noc MASTER_APPSS_PROC QCOM_ICC_TAG_ALWAYS
+				 &config_noc SLAVE_QUP_0 QCOM_ICC_TAG_ALWAYS>,
+				<&aggre1_noc MASTER_QUP_0 QCOM_ICC_TAG_ALWAYS
+				 &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ALWAYS>;
+		interconnect-names = "qup-core", "qup-config", "qup-memory";
+		pinctrl-0 = <&qup_spi1_default>;
+		pinctrl-names = "default";
+		spi-max-frequency = <50000000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "okay";
+
+		touchscreen@0 {
+			compatible = "novatek,NVT-ts-spi", "focaltech,fts";
+			reg = <0>;
+			spi-max-frequency = <9600000>;
+
+			interrupt-parent = <&tlmm>;
+			/* Vendor overlay says <13 2> here; see open question 2.
+			 * 34 is what focaltech,irq-gpio / novatek,irq-gpio say. */
+			interrupts = <34 IRQ_TYPE_EDGE_FALLING>;
+			irq-gpios = <&tlmm 34 GPIO_ACTIVE_LOW>;
+			reset-gpios = <&tlmm 98 GPIO_ACTIVE_LOW>;
+
+			touchscreen-size-x = <719>;
+			touchscreen-size-y = <1639>;
+			touchscreen-max-x = <719>;
+			touchscreen-max-y = <1639>;
+			/* 10 touch points (focaltech,max-touch-number = <10>). */
+			touchscreen-max-points = <10>;
+
+			pinctrl-0 = <&touch_spi_default>;
+			pinctrl-names = "default";
+		};
+	};
+};
+
+&tlmm {
+	qup_spi1_default: qup-spi1-default-state {
+		pins = "gpio10", "gpio11", "gpio12", "gpio13";
+		function = "qup0_se1";
+		drive-strength = <6>;
+		bias-pull-up;
+	};
+
+	touch_spi_default: touch-spi-default-state {
+		pins = "gpio34", "gpio98";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-pull-up;
+	};
+};
