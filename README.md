@@ -1,6 +1,6 @@
 # flame-mainline
 
-Mainline Linux (stable, currently 7.1.2) for the Xiaomi Redmi 14C 5G / POCO M7
+Mainline Linux (stable, currently 7.3.6) for the Xiaomi Redmi 14C 5G / POCO M7
 5G — codename `flame`, Qualcomm SM4450 "ravelin", Adreno 613, WCN3990, 4 GB
 RAM — packed as an Android boot image that boots the **existing Infinity X
 Android 17 userspace** in place. No GSI, no Android rebuild, no Debian: the
