@@ -325,7 +325,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$GITHUB_WORKSPACE/out"
-          # header v4 with the stock os_version (Android 17, 2026-10 patch
+          # header v4 with the stock os_version (Android 17, 2026-11 patch
           # level) and an empty cmdline, exactly like the ROM's own boot.img:
           # everything cmdline related arrives through the device tree.
           python3 "$GITHUB_WORKSPACE/tools/mklinuxpayload.py" \
@@ -335,7 +335,7 @@ jobs:
             --cc-prefix "$CROSS_COMPILE" \
             -o payload.bin
           python3 "$GITHUB_WORKSPACE/tools/mkbootimg_v4.py" \
-            --kernel payload.bin --android 17 --patch-level 2026-10 \
+            --kernel payload.bin --android 17 --patch-level 2026-11 \
             -o flame-mainline-boot.img
           python3 - <<'PY' | tee packing.txt
           import struct
