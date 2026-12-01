@@ -10,12 +10,12 @@ on:
     inputs:
       kernel_version:
         description: upstream stable version to build
-        default: '7.1.2'
+        default: '7.3.6'
         required: true
         type: string
       rocknix_ref:
-        description: ROCKNIX/distribution ref holding the SM4450 patches
-        default: 'next'
+        description: ROCKNIX/distribution pinned commit holding the SM4450 patches
+        default: 'e1ccfe503e722df800d8d5cc47280d4f9916739b'
         required: true
         type: string
   push:
@@ -29,8 +29,8 @@ on:
       - '.github/workflows/kernel.yml'
 
 env:
-  KERNEL_VERSION: ${{ inputs.kernel_version || '7.1.2' }}
-  ROCKNIX_REF: ${{ inputs.rocknix_ref || 'next' }}
+  KERNEL_VERSION: ${{ inputs.kernel_version || '7.3.6' }}
+  ROCKNIX_REF: ${{ inputs.rocknix_ref || 'e1ccfe503e722df800d8d5cc47280d4f9916739b' }}
   ARCH: arm64
   CROSS_COMPILE: aarch64-linux-gnu-
 
@@ -88,22 +88,45 @@ jobs:
       - name: Fetch ROCKNIX SM4450 patch series
         run: |
           set -euo pipefail
-          git clone --depth 1 --filter=blob:none --sparse \
-            "https://github.com/ROCKNIX/distribution" -b "$ROCKNIX_REF" rocknix
+          # ROCKNIX_REF is a pinned commit hash, not a branch: `git clone -b`
+          # cannot take a SHA. Fetch the hash, then check it out.
+          git init -q rocknix
+          git -C rocknix remote add origin \
+            "https://github.com/ROCKNIX/distribution"
+          git -C rocknix fetch --depth 1 --filter=blob:none \
+            origin "$ROCKNIX_REF"
+          git -C rocknix checkout -q FETCH_HEAD
           git -C rocknix sparse-checkout set \
             projects/ROCKNIX/devices/SM4450/patches/linux
           PATCHDIR="$GITHUB_WORKSPACE/rocknix/projects/ROCKNIX/devices/SM4450/patches/linux"
           echo "PATCHDIR=$PATCHDIR" >> "$GITHUB_ENV"
           ls "$PATCHDIR" | wc -l
-          # The ref is a moving branch by default, so two builds of the same
-          # commit can differ - which they did: 88b157c and 50045bf produced
-          # Images with 9.4M differing bytes while config and dtb stayed
+          # ROCKNIX_REF is pinned (e1ccfe5, 2026-11-28), not the moving
+          # `next` branch: two builds of `next` differed by 9.4M Image
+          # bytes at 88b157c vs 50045bf while config and dtb stayed
           # byte-identical. Stamp what was actually used so the artifact says
           # what it was built from.
           git -C rocknix rev-parse HEAD > "$GITHUB_WORKSPACE/rocknix-ref.txt"
           git -C rocknix log -1 --format='%H %ad %s' --date=short \
             >> "$GITHUB_WORKSPACE/rocknix-ref.txt"
           cat "$GITHUB_WORKSPACE/rocknix-ref.txt"
+
+      - name: Overlay 7.3.6 patch reworks
+        run: |
+          set -euo pipefail
+          # The ROCKNIX series at the pinned ref was cut against an older
+          # 7.x tree. Five of its patches were reworked in-tree for 7.3.6
+          # (patches/rocknix-7.3.6/): 0009 display (UBWC table rewrite),
+          # 0022 + 0060-reg regulator PBS, 0030 ASoC I2S clock, 0052 battmgr
+          # clamp. Each was verified with patch --dry-run on pristine 7.3.6.
+          # Overlay them onto the fetched series before applying; the list
+          # in patches/rocknix-sm4450.txt already drops 0041/0042, which
+          # upstream absorbed.
+          for f in "$GITHUB_WORKSPACE"/patches/rocknix-7.3.6/*.patch; do
+            [ -e "$f" ] || continue
+            cp "$f" "$PATCHDIR/$(basename "$f")"
+            echo "overlay: $(basename "$f")"
+          done
 
       - name: Apply patch series
         run: |
@@ -128,7 +151,16 @@ jobs:
             out=$(patch -p1 -N -f --dry-run -i "$1" 2>&1)
             rc=$?
             if [ "$rc" -ne 0 ]; then
-              if printf '%s\n' "$out" | grep -qE 'Reversed \(or previously applied\)|Skipping patch'; then
+              # "Skipping patch." is NOT an already-applied signal: patch prints
+              # it for a missing file too ("can't find file to patch ... No file
+              # to patch.  Skipping patch."), which the old grep folded into
+              # "already". Only the explicit "Reversed (or previously applied)"
+              # line means the patch is already in the tree; a missing file is
+              # a reject, checked first so it can never match the already-test.
+              if printf '%s\n' "$out" | grep -qE "can't find file to patch|No file to patch"; then
+                printf 'REJECT    %s (file to patch not found)\n%s\n' "$2" "$out" | tee -a "$rep"
+                rejected=$((rejected+1))
+              elif printf '%s\n' "$out" | grep -qE 'Reversed \(or previously applied\)'; then
                 echo "already   $2" >> "$rep"
                 already=$((already+1))
               else
@@ -325,7 +357,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$GITHUB_WORKSPACE/out"
-          # header v4 with the stock os_version (Android 17, 2026-10 patch
+          # header v4 with the stock os_version (Android 17, 2026-11 patch
           # level) and an empty cmdline, exactly like the ROM's own boot.img:
           # everything cmdline related arrives through the device tree.
           python3 "$GITHUB_WORKSPACE/tools/mklinuxpayload.py" \
@@ -335,7 +367,7 @@ jobs:
             --cc-prefix "$CROSS_COMPILE" \
             -o payload.bin
           python3 "$GITHUB_WORKSPACE/tools/mkbootimg_v4.py" \
-            --kernel payload.bin --android 17 --patch-level 2026-10 \
+            --kernel payload.bin --android 17 --patch-level 2026-11 \
             -o flame-mainline-boot.img
           python3 - <<'PY' | tee packing.txt
           import struct
