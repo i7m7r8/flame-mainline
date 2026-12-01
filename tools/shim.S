@@ -107,16 +107,16 @@ _start:
 	movk	x9, #0x4c54, lsl 32
 	movk	x9, #0x584e, lsl 48
 	cmp	x8, x9
-	b.ne	halt
+	b.ne	.Lmark1		/* bad magic */
 	ldr	w8, [x20, #8]		/* abi version */
 	cmp	w8, #2
-	b.ne	halt
+	b.ne	.Lmark2		/* bad ABI */
 	mov	x9, #0x20000000		/* 512 MiB: far past any Image we build */
 	cmp	x22, x9
-	b.hs	halt
+	b.hs	.Lmark3		/* image too large */
 	mov	x9, #0x1000000		/* 16 MiB: ABL's merged tree is about 1 MiB */
 	cmp	x24, x9
-	b.hs	halt
+	b.hs	.Lmark4		/* dtb too large */
 
 	sub	x19, x19, x28		/* x19 = payload base */
 
@@ -144,13 +144,13 @@ _start:
 	b.hs	.Ldest_dtb
 	add	x16, x25, x22
 	cmp	x9, x16
-	b.lo	halt
+	b.lo	.Lmark5		/* image dst overlaps our span */
 .Ldest_dtb:
 	cmp	x26, x10		/* DTB dst vs our span */
 	b.hs	.Ldest_src
 	add	x16, x26, x24
 	cmp	x9, x16
-	b.lo	halt
+	b.lo	.Lmark6		/* dtb dst overlaps our span */
 .Ldest_src:
 	add	x5, x19, x21
 	add	x6, x5, x22		/* Image source, still to be read */
@@ -158,7 +158,7 @@ _start:
 	b.hs	.Ldest_ok
 	add	x16, x26, x24
 	cmp	x5, x16
-	b.lo	halt
+	b.lo	.Lmark7		/* dtb dst overlaps image source */
 .Ldest_ok:
 	/* Handover before anything moves: the Image copy may well land on the
 	 * tree the bootloader parked in low memory. */
@@ -210,6 +210,91 @@ _start:
 
 halt:
 	b	halt
+
+/*
+ * Halt markers: the shim's seven validation failures all used to spin on the
+ * same label, so a 6 s logo-then-reboot gave no clue which check fired (or
+ * whether the shim ran at all). Each failure now paints a solid bar across
+ * the top of the ABL splash framebuffer before halting, so the failure code
+ * is visible on the panel with no UART and no log.
+ *
+ * The framebuffer is the vendor dtbo's splash_region@b8000000 (reg
+ * <0x0 0xb8000000 0x0 0x2b00000>), 720 pixels wide; the fill assumes the DTS's
+ * provisional 32 bpp / stride 2880 (x8r8g8b8). If the real format differs the
+ * bar may show as stripes instead of solid, but it still shows, and the row
+ * count alone identifies the code: code N fills N*16 rows. Colours are
+ * chosen so each is a distinct 32-bit word even if R and B are swapped.
+ * With MMU and D-cache off the stores go straight to DRAM, so no cache
+ * maintenance is needed for the display controller to see them.
+ *
+ *   code  colour        rows   failure
+ *   1     0x00ff0000    16     bad SWEETLNX magic in the header page
+ *   2     0x000000ff    32     header ABI version != 2
+ *   3     0x00ff00ff    48     image_size >= 512 MiB
+ *   4     0x0000ffff    64     dtb_size >= 16 MiB
+ *   5     0x00ffff00    80     image destination overlaps our span
+ *   6     0x0000ff00    96     dtb destination overlaps our span
+ *   7     0x00ffffff    112    dtb destination overlaps image source
+ *
+ * No bar at all after a 6 s reboot means the shim never reached its first
+ * validation (ABL never jumped here, or the watchdog stop did not take and
+ * the bite came first) - not a validation failure. A bar that appears and
+ * stays means the watchdog *was* stopped and the shim halted here; a bar
+ * that appears and then the device reboots means the watchdog is still
+ * armed and bit while the shim was halted.
+ *
+ * mark uses x0..x3 only (colour, rows, pointer, end) and clobbers x30 via
+ * bl, which is fine: every caller halts afterwards.
+ */
+.Lmark1:
+	movz	w0, #0xff, lsl #16	/* red */
+	mov	w1, #16
+	bl	mark
+	b	halt
+.Lmark2:
+	movz	w0, #0xff		/* blue */
+	mov	w1, #32
+	bl	mark
+	b	halt
+.Lmark3:
+	movz	w0, #0xff, lsl #16
+	movk	w0, #0xff		/* magenta */
+	mov	w1, #48
+	bl	mark
+	b	halt
+.Lmark4:
+	movz	w0, #0xffff		/* cyan */
+	mov	w1, #64
+	bl	mark
+	b	halt
+.Lmark5:
+	movz	w0, #0xff, lsl #16
+	movk	w0, #0xff00		/* yellow */
+	mov	w1, #80
+	bl	mark
+	b	halt
+.Lmark6:
+	movz	w0, #0xff00		/* green */
+	mov	w1, #96
+	bl	mark
+	b	halt
+.Lmark7:
+	movz	w0, #0xffff, lsl #16
+	movk	w0, #0xffff		/* white */
+	mov	w1, #112
+	bl	mark
+	b	halt
+
+/* mark: fill the top w1 rows of the splash framebuffer with the colour in w0. */
+mark:
+	movz	x2, #0xb800, lsl #16	/* splash framebuffer base */
+	mov	x3, #720			/* pixels per row */
+	mul	x3, x3, x1		/* pixels to fill = rows * 720 */
+	add	x3, x2, x3, lsl #2	/* end pointer (4 bytes per pixel) */
+1:	str	w0, [x2], #4
+	cmp	x2, x3
+	b.lo	1b
+	ret
 
 /*
  * handover: record what was in x0 and keep a copy of it.
