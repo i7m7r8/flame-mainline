@@ -10,12 +10,12 @@ on:
     inputs:
       kernel_version:
         description: upstream stable version to build
-        default: '7.1.2'
+        default: '7.3.6'
         required: true
         type: string
       rocknix_ref:
-        description: ROCKNIX/distribution ref holding the SM4450 patches
-        default: 'next'
+        description: ROCKNIX/distribution pinned commit holding the SM4450 patches
+        default: 'e1ccfe503e722df800d8d5cc47280d4f9916739b'
         required: true
         type: string
   push:
@@ -29,8 +29,8 @@ on:
       - '.github/workflows/kernel.yml'
 
 env:
-  KERNEL_VERSION: ${{ inputs.kernel_version || '7.1.2' }}
-  ROCKNIX_REF: ${{ inputs.rocknix_ref || 'next' }}
+  KERNEL_VERSION: ${{ inputs.kernel_version || '7.3.6' }}
+  ROCKNIX_REF: ${{ inputs.rocknix_ref || 'e1ccfe503e722df800d8d5cc47280d4f9916739b' }}
   ARCH: arm64
   CROSS_COMPILE: aarch64-linux-gnu-
 
@@ -88,16 +88,22 @@ jobs:
       - name: Fetch ROCKNIX SM4450 patch series
         run: |
           set -euo pipefail
-          git clone --depth 1 --filter=blob:none --sparse \
-            "https://github.com/ROCKNIX/distribution" -b "$ROCKNIX_REF" rocknix
+          # ROCKNIX_REF is a pinned commit hash, not a branch: `git clone -b`
+          # cannot take a SHA. Fetch the hash, then check it out.
+          git init -q rocknix
+          git -C rocknix remote add origin \
+            "https://github.com/ROCKNIX/distribution"
+          git -C rocknix fetch --depth 1 --filter=blob:none \
+            origin "$ROCKNIX_REF"
+          git -C rocknix checkout -q FETCH_HEAD
           git -C rocknix sparse-checkout set \
             projects/ROCKNIX/devices/SM4450/patches/linux
           PATCHDIR="$GITHUB_WORKSPACE/rocknix/projects/ROCKNIX/devices/SM4450/patches/linux"
           echo "PATCHDIR=$PATCHDIR" >> "$GITHUB_ENV"
           ls "$PATCHDIR" | wc -l
-          # The ref is a moving branch by default, so two builds of the same
-          # commit can differ - which they did: 88b157c and 50045bf produced
-          # Images with 9.4M differing bytes while config and dtb stayed
+          # ROCKNIX_REF is pinned (e1ccfe5, 2026-11-28), not the moving
+          # `next` branch: two builds of `next` differed by 9.4M Image
+          # bytes at 88b157c vs 50045bf while config and dtb stayed
           # byte-identical. Stamp what was actually used so the artifact says
           # what it was built from.
           git -C rocknix rev-parse HEAD > "$GITHUB_WORKSPACE/rocknix-ref.txt"

@@ -6,10 +6,15 @@ Kconfig/Makefile hunks are cut against a tree that carries the shikra (SM4650)
 NoC lines, which stock does not, so patch -p1 lands the config stanza by fuzz
 or rejects it outright. Same content, context from the real 7.1.2 files.
 
+Re-based 2026-12-01 for Linux 7.3.6: 7.3.6 DOES carry the shikra
+(SM4650) NoC lines between SDX75 and SM6115, so the stanza is now
+anchored after SHIKRA in Kconfig and after the shikra lines in the
+Makefile. New files (sm4450.c, dt-bindings header) unchanged.
+
 --- a/drivers/interconnect/qcom/Kconfig
 +++ b/drivers/interconnect/qcom/Kconfig
-@@ -283,6 +283,15 @@
- 	  This is a driver for the Qualcomm Network-on-Chip on sdx75-based
+@@ -342,6 +342,15 @@
+ 	  This is a driver for the Qualcomm Network-on-Chip on shikra-based
  	  platforms.
  
 +config INTERCONNECT_QCOM_SM4450
@@ -26,10 +31,11 @@ or rejects it outright. Same content, context from the real 7.1.2 files.
  	depends on INTERCONNECT_QCOM
 --- a/drivers/interconnect/qcom/Makefile
 +++ b/drivers/interconnect/qcom/Makefile
-@@ -35,6 +35,7 @@
+@@ -35,7 +35,8 @@
  qnoc-sdx55-objs				:= sdx55.o
  qnoc-sdx65-objs				:= sdx65.o
  qnoc-sdx75-objs				:= sdx75.o
+ qnoc-shikra-objs			:= shikra.o
 +qnoc-sm4450-objs			:= sm4450.o
  qnoc-sm6115-objs			:= sm6115.o
  qnoc-sm6350-objs			:= sm6350.o
@@ -37,7 +43,7 @@ or rejects it outright. Same content, context from the real 7.1.2 files.
 @@ -80,6 +81,7 @@
  obj-$(CONFIG_INTERCONNECT_QCOM_SDX55) += qnoc-sdx55.o
  obj-$(CONFIG_INTERCONNECT_QCOM_SDX65) += qnoc-sdx65.o
- obj-$(CONFIG_INTERCONNECT_QCOM_SDX75) += qnoc-sdx75.o
+ obj-$(CONFIG_INTERCONNECT_QCOM_SHIKRA) += qnoc-shikra.o
 +obj-$(CONFIG_INTERCONNECT_QCOM_SM4450) += qnoc-sm4450.o
  obj-$(CONFIG_INTERCONNECT_QCOM_SM6115) += qnoc-sm6115.o
  obj-$(CONFIG_INTERCONNECT_QCOM_SM6350) += qnoc-sm6350.o
