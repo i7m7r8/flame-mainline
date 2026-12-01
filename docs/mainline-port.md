@@ -4,7 +4,7 @@ Goal: boot upstream Linux on the Redmi 14C 5G with **all** hardware working,
 using the vendor DT (`docs/hardware-flame.md`) as the spec and other people's
 already-merged-out-of-tree SM4450 work instead of reinventing it.
 
-## What upstream v7.2 already has for SM4450
+## What upstream v7.3.6 already has for SM4450
 
 `arch/arm64/boot/dts/qcom/sm4450.dtsi` is 686 lines. Present:
 
@@ -37,7 +37,7 @@ Missing upstream entirely — everything a phone needs:
 | `dwc3-qcom` | ✅ now matches generic `qcom,snps-dwc3` | DT only |
 | Type-C: UCSI over glink | partial | `0049-usb-typec-ucsi_glink-add-sm4450-quirk` |
 | battery/charger via pmic_glink | ✅ driver | `0051`, `0052`, `0054` battmgr fixes |
-| touch | no Focaltech I2C driver exists upstream (`drivers/input/touchscreen/` has only `edt-ft5x06` for this family; `focaltech_ft6236_i2c.c` is not in 7.1.y) | `0061-input-edt-ft5x06-follow-the-panel-power-state` + our own `focaltech,ft8726` match entry (`patches/local/manifest`); flame's vendor `ic-type 0x8726081c` is an FT8726, and the vendor blob in the ramdisk is `focaltech_spi.ko`, so if the frame format turns out to be FTS rather than FT5x06 the fallback is porting the FTS protocol parser |
+| touch | no Focaltech I2C driver exists upstream (`drivers/input/touchscreen/` has only `edt-ft5x06` for this family; `focaltech_ft6236_i2c.c` is not in 7.3.y) | `0061-input-edt-ft5x06-follow-the-panel-power-state` + our own `focaltech,ft8726` match entry (`patches/local/manifest`); flame's vendor `ic-type 0x8726081c` is an FT8726, and the vendor blob in the ramdisk is `focaltech_spi.ko`, so if the frame format turns out to be FTS rather than FT5x06 the fallback is porting the FTS protocol parser |
 | Wi-Fi/BT | ❌ `icnss`/WCN3990 not upstream; `ath10k/ahb.c` matches only `qcom,ipq4019-wifi` | `0045`/`0046`/`0047`/`0048` are for **WCN3950** (`hci_qca`), which *is* the same WCN39xx family as flame's WCN3990 — useful, but the WLAN side still needs a port |
 | audio (LPASS/CDSP, wcd/va/rx/wsa macros, soundwire, aw88166) | partial (`qcom,sc8280xp` machine driver) | `0030`, `0031`–`0034`, `0039`, `0056` |
 | thermal | `qcom,tsens-v2` ✅ | DT (2 controllers on flame) |
@@ -242,7 +242,7 @@ overridable through `MSM_DRM_KO`, `LIBSDEDRM` and `MSM_SRC`.
 | subsystem | what it opens | state |
 |-----------|---------------|-------|
 | audio | `libagm.so::device_init` (@0x28ec8) opens `/sys/kernel/snd_card/card_state`, reads one byte and waits for `1`, retrying 99 times with `sleep(1)`; `/sys/kernel/aud_dev/state` is the same shape | **no mainline driver creates these**, so the audio HAL blocks about 99 seconds at boot and then gives way. Needs either a compat sysfs node or the vendor ASoC machine driver; `audio_prm_dlkm.ko`, `audio_pkt_dlkm.ko` and `audpkt_ion_dlkm.ko` are all on the stock module list. |
-| DSP RPC | `libadsprpc.so` (@0x3a9d0) opens `/dev/fastrpc-adsp`, `-cdsp`, `-sdsp`, `-mdsp` and their `-secure` variants, plus `/dev/subsys_adsp`, `/dev/subsys_cdsp`, `/dev/subsys_slpi`, and reads `/sys/class/remoteproc/remoteproc*` | mainline *has* `fastrpc` and `qcom_q6v5_pas`; both are `=y` and patch 0003 adds the `qcom,sm4450-adsp-pas` / `-wpss-pas` matches, so nothing is missing on the driver side. What is missing is an image the kernel can be given: read off `vendor.img`, `/vendor/firmware` holds 58 files - CAMERA_ICP, the GPU zap+sqe, gmu, sipa, venus and vpu20 - and the only two `.mdt` on the whole partition are `CAMERA_ICP.mdt` and `gen6_3_26_0_zap.mdt`, so there is **no adsp or wpss file anywhere under /vendor**. The one route that can serve them is the sysfs fallback, and in 7.1.2 that route has a precondition worth naming: `rproc_boot()` asks through `request_firmware()`, which passes `FW_OPT_UEVENT` and *not* `FW_OPT_USERHELPER` (`main.c:948`), and `fw_force_sysfs_fallback()` (`fallback.c:173-180`) then runs the fallback only if `/proc/sys/kernel/firmware_config/force_sysfs_fallback` is 1. The ROM sets that itself at `init.qti.kernel.rc:67`, our kernel can hold it because `CONFIG_FW_LOADER_SYSFS=y` and `CONFIG_FW_LOADER_USER_HELPER=y`, and ueventd answers from `firmware_directories /vendor/firmware_mnt/image/` (`ueventd.rc:69`) - the mount `fstab.default:55` brings up at late-fs, where Qualcomm keeps the subsystem images. Names: the board file carries no `firmware-name` for ADSP, so patch 0003's `adsp.mdt` is what gets asked, and `adrastea/wpss.mdt` verbatim from flame's dtbo for WPSS. **Measured, not assumed:** the `modem` partition - the one `fstab.default:55` mounts at `/vendor/firmware_mnt` - is FAT16 with a single `image/` directory, and that directory holds `adsp.mdt` (7164 B) with `adsp.b00`-`adsp.b41`, the sensor PD configs `adspr.jsn`/`adsps.jsn`/`adspua.jsn`, `adrastea/wpss.mdt` (4684 B) with `wpss.b00`-`wpss.b10` plus 240 `bdwlan*` files, and `clarence/qdsp6m.qdb` (6.75 MB). It also holds the QSEE trustlets - `mfido`, `mkeybag`, `secauth`, `soter64`, `widevine.mbn` - which is the TA half of the `qseecom` gap above. Extracted from `stock/payload.bin` and listed with a FAT16 reader, so both firmware names the board file asks for resolve to a real file. Separately, the ROM also writes three sysfs paths no mainline driver creates - `/sys/kernel/boot_cdsp/boot` (`init.qti.kernel.target.rc:11`), `/sys/devices/virtual/cvp/cvp/boot` (`init.qti.kernel.rc:94`) and `/sys/kernel/icnss/wpss_boot` (`init.vendor.wlan.rc:9`, owned by the vendor's `icnss2.ko`) - each of which loses a feature rather than stalling the boot. |
+| DSP RPC | `libadsprpc.so` (@0x3a9d0) opens `/dev/fastrpc-adsp`, `-cdsp`, `-sdsp`, `-mdsp` and their `-secure` variants, plus `/dev/subsys_adsp`, `/dev/subsys_cdsp`, `/dev/subsys_slpi`, and reads `/sys/class/remoteproc/remoteproc*` | mainline *has* `fastrpc` and `qcom_q6v5_pas`; both are `=y` and patch 0003 adds the `qcom,sm4450-adsp-pas` / `-wpss-pas` matches, so nothing is missing on the driver side. What is missing is an image the kernel can be given: read off `vendor.img`, `/vendor/firmware` holds 58 files - CAMERA_ICP, the GPU zap+sqe, gmu, sipa, venus and vpu20 - and the only two `.mdt` on the whole partition are `CAMERA_ICP.mdt` and `gen6_3_26_0_zap.mdt`, so there is **no adsp or wpss file anywhere under /vendor**. The one route that can serve them is the sysfs fallback, and in 7.3.6 that route has a precondition worth naming: `rproc_boot()` asks through `request_firmware()`, which passes `FW_OPT_UEVENT` and *not* `FW_OPT_USERHELPER` (`main.c:949`), and `fw_force_sysfs_fallback()` (`fallback.c:183`) then runs the fallback only if `/proc/sys/kernel/firmware_config/force_sysfs_fallback` is 1. The ROM sets that itself at `init.qti.kernel.rc:67`, our kernel can hold it because `CONFIG_FW_LOADER_SYSFS=y` and `CONFIG_FW_LOADER_USER_HELPER=y`, and ueventd answers from `firmware_directories /vendor/firmware_mnt/image/` (`ueventd.rc:69`) - the mount `fstab.default:55` brings up at late-fs, where Qualcomm keeps the subsystem images. Names: the board file carries no `firmware-name` for ADSP, so patch 0003's `adsp.mdt` is what gets asked, and `adrastea/wpss.mdt` verbatim from flame's dtbo for WPSS. **Measured, not assumed:** the `modem` partition - the one `fstab.default:55` mounts at `/vendor/firmware_mnt` - is FAT16 with a single `image/` directory, and that directory holds `adsp.mdt` (7164 B) with `adsp.b00`-`adsp.b41`, the sensor PD configs `adspr.jsn`/`adsps.jsn`/`adspua.jsn`, `adrastea/wpss.mdt` (4684 B) with `wpss.b00`-`wpss.b10` plus 240 `bdwlan*` files, and `clarence/qdsp6m.qdb` (6.75 MB). It also holds the QSEE trustlets - `mfido`, `mkeybag`, `secauth`, `soter64`, `widevine.mbn` - which is the TA half of the `qseecom` gap above. Extracted from `stock/payload.bin` and listed with a FAT16 reader, so both firmware names the board file asks for resolve to a real file. Separately, the ROM also writes three sysfs paths no mainline driver creates - `/sys/kernel/boot_cdsp/boot` (`init.qti.kernel.target.rc:11`), `/sys/devices/virtual/cvp/cvp/boot` (`init.qti.kernel.rc:94`) and `/sys/kernel/icnss/wpss_boot` (`init.vendor.wlan.rc:9`, owned by the vendor's `icnss2.ko`) - each of which loses a feature rather than stalling the boot. |
 | ADSP on switch | `/sys/kernel/boot_adsp/{boot,ssr}`: `init.qti.kernel.target.rc:10` writes `1` through `exec_background /vendor/bin/init.qti.write.sh`, `init.target.rc:141` writes it as a **foreground** `write` in `on init && property:ro.boot.mode=charger`, and `android.hardware.thermal-service.qti.rc:42` only `wait`s on the path | Decoded from `adsp_loader_dlkm.ko` (14 instructions at 0x7ac): `sscanf(buf, "%du")` - `.rodata+0x221` - parse failure prints `failed to read boot info from string` and returns **-EINVAL**, `0` calls `rproc_shutdown()` inline at +0x834, `1` does `queue_work_on(WORK_CPU_UNBOUND, system_wq, …)` at +0x114, anything else returns the count. The queued work is `adsp_load_fw`, whose relocations name `rproc_get_by_phandle()` at +0x628 and `rproc_boot()` at +0x658; `adsp_ssr_store` (0x888) scans with `kstrtoint` (+0x8d0), shuts down inline (+0x908) and reloads from `queue_work_on` (+0x920). **Our compat node called `rproc_boot()` from the store itself**, which the vendor never does: with the ROM's own `force_sysfs_fallback=1` (`init.qti.kernel.rc:67`) that call waits on the firmware fallback's `loading_timeout`, seeded at 60 s in `drivers/base/firmware_loader/fallback_table.c:22`, and a minute spent inside the charger-path `write` is a minute init's main loop does not run. Both stores now queue on `system_wq` and `0` means shutdown, as measured. |
 | camera | `camera.qcom.so` opens `/dev/media%d`, reads `/sys/kernel/camera/` and `/sys/devices/soc0/soc_id` | no mainline ISP for SM4450 (`camera.ko`, `camcc-sm4450.ko` are vendor). Expect CamX to fail at media-node enumeration; the config-only part (CamX clock controller) is already `=y`. |
 | GPU sysmon | `/sys/class/kgsl/kgsl-3d0/max_gpuclk` (libsdmextension.so @0x94954), `/sys/class/kgsl/kgsl-3d0/snapshot`, `/sys/kernel/debug/kgsl/proc/%d/mem` (libgsl) | kgsl-only. Super-resolution and the GPU frequency strategy lose their input; nothing fails to boot. |
@@ -308,7 +308,7 @@ storage key KeyMint produced. `strings out/re/system.img` shows the calls
 
 3. **`/data` mount options are all mainline.** `reserve_root`, `resgid`,
    `fsync_mode`, `atgc`, `gc_merge`, `age_extent_cache`, `inlinecrypt`, `atgc`
-   and `checkpoint=fs` are recognised by 7.1.2's `fs/f2fs/super.c`, so no f2fs
+   and `checkpoint=fs` are recognised by 7.3.6's `fs/f2fs/super.c`, so no f2fs
    patch is needed. `dm-bow` is in the GKI config but nothing in this ROM's
    `fs_mgr` builds one; it is deliberately not backported.
 
@@ -548,8 +548,8 @@ the kernel starts - so shrinking them is not on the table.
 ## Build recipe (CI)
 
 ```
-KERNEL   = stable 7.1.2 (upstream tag, not a vendor fork)
-PATCHSET = ROCKNIX/distribution@next projects/ROCKNIX/devices/SM4450/patches/linux/*.patch
+KERNEL   = stable 7.3.6 (upstream tag, not a vendor fork)
+PATCHSET = ROCKNIX/distribution@e1ccfe503e722df800d8d5cc47280d4f9916739b (next @ 2026-11-28) projects/ROCKNIX/devices/SM4450/patches/linux/*.patch
 LOCAL    = dts/sm4450-xiaomi-flame.dts, flame panel/touch drivers, handover hook,
            config fragment (CONFIG_MODULES=n: no .ko is loadable or deliverable)
 OUTPUT   = out/flame-mainline-boot.img  (+ Image, dtb, payload.bin, SHA256SUMS)
@@ -644,7 +644,7 @@ the first time:
   allocator for the subsystem firmware.
 - `kmsg_dump()` skips a dumper when `reason > max_reason`, and a first stage
   that gives up calls `reboot(2)`, whose `kernel_restart()` dumps with
-  `KMSG_DUMP_SHUTDOWN` - 4 in 7.1.2's enum, above the default of 2. So the
+  `KMSG_DUMP_SHUTDOWN` - 4 in 7.3.6's enum, above the default of 2. So the
   record was filtered out and the partition kept the previous boot's bytes.
   `CONFIG_PSTORE_BLK_MAX_REASON=4` and `pstore_blk.best_effort=1` are what make
   an init-triggered reset leave anything behind, and `pstore.kmsg_bytes=262144`
@@ -694,7 +694,7 @@ the vendor `msm_drm.ko`, because none of it is documented anywhere:
   index 29, via `_msm_property_install_integer` (0x17393c), which tail-calls
   `drm_property_create_range(dev, flags, name, min, max)`. Patch 0010
   reproduces that shape on the connector mainline actually uses - the
-  `drm_bridge_connector` sitting behind the panel bridge, because 7.1.2 has no
+  `drm_bridge_connector` sitting behind the panel bridge, because 7.3.6 has no
   `dpu_connector.c` and `dsi_manager` attaches its chain with
   `DRM_BRIDGE_ATTACH_NO_CONNECTOR` - through two new optional
   `drm_bridge_funcs` hooks forwarded by the bridge connector. The write goes
@@ -726,7 +726,7 @@ the boot rather than degrade it, and it is still open:
   `qseecom_dev_init` (0x6734) all open `/dev/qseecom`. `libminkdescriptor.so`
   and `liboemcrypto.so` open `/dev/smcinvoke`. `libQSEEComAPI.so` allocates from
   `/dev/dma_heap/qcom,qseecom{,-ta}`. The providers are `qseecom_dlkm.ko`,
-  `smcinvoke_dlkm.ko` and `mem_object.ko`; mainline 7.1.2 has none of the three
+  `smcinvoke_dlkm.ko` and `mem_object.ko`; mainline 7.3.6 has none of the three
   (`drivers/firmware/qcom/qcom_qseecom.c` is a UEFI secenv SCM wrapper with no
   char device, and `drivers/tee/qcomtee` speaks GP-ABI `TEE_IOCTL`, not
   QSEECom).
@@ -762,7 +762,7 @@ the boot rather than degrade it, and it is still open:
 
 | # | exit condition | how it is measured |
 |---|----------------|--------------------|
-| P0 | patchset applies to 7.1.2 and `Image` + flame dtb build, every fragment symbol still `=y` | CI green |
+| P0 | patchset applies to 7.3.6 and `Image` + flame dtb build, every fragment symbol still `=y` | CI green |
 | P1 | shim boots mainline and the console comes up on `ttyGS0` (ACM gadget) + `earlycon` on uart@a88000 | USB serial log from the phone |
 | P2 | the ROM's own userspace reaches boot: handover recovers `androidboot.*` and the first-stage ramdisk, `super`/`/vendor` mount | `adb shell getprop`, no first-stage panic |
 | P3 | display: c3f DSI panel driven by `drm/msm` + `panel-xiaomi-c3f`, and SurfaceFlinger composes on it | screen on, `dumpsys SurfaceFlinger` |
