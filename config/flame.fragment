@@ -27,6 +27,22 @@ CONFIG_QCOM_COMMAND_DB=y
 CONFIG_QCOM_PDC=y
 CONFIG_QCOM_RPMH=y
 CONFIG_QCOM_WDT=y
+# 2026-12-01: the 6s silent reboot. The shim stops the apps watchdog
+# (qcom,wdt@17410000, bark 11s) and the splash framebuffer address is
+# verified, so the shim passes validation and the kernel is what dies.
+# The live FDT carries a second watchdog, qcom,gh-watchdog under the
+# Gunyah hypervisor node (no MMIO reg — SMC-based). The hypervisor arms
+# it and resets the VM if the OS never stops it; mainline had no driver
+# for it, so nothing ever did. The driver (drivers/watchdog/gunyah_wdt.c)
+# and the SCM registration (qcom_scm_gunyah_wdt_init, called from
+# qcom_scm_probe) are already in 7.3.6 — only this config was missing.
+# The driver's probe issues GUNYAH_WDT_STATUS then GUNYAH_WDT_CONTROL
+# with WDT_CTRL_DISABLE, which stops the hypervisor watchdog in the
+# first ~1-2s of boot, before the ~6s bite. CONFIG_QCOM_SCM=y (above)
+# is what makes the platform device appear; HAVE_ARM_SMCCC_DISCOVERY
+# comes in via the GIC driver. The watchdog stays stopped unless
+# userspace opens /dev/watchdog and starts it (Android does not).
+CONFIG_GUNYAH_WATCHDOG=y
 CONFIG_QCOM_STATS=y
 CONFIG_QCOM_TSENS=y
 CONFIG_QCOM_SPMI_TEMP_ALARM=y
