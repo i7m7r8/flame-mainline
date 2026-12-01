@@ -292,9 +292,12 @@ CONFIG_WCN36XX=y
 CONFIG_ATH10K=y
 CONFIG_ATH10K_SNOC=y
 CONFIG_ATH11K=y
-# WCNSS control: the SMD channel ath10k uses to download the WCN3990 NV
-# blobs (WCNSS_qcom_wlan_nv*.bin, carried from the fastboot ROM). Binds via
-# SMEM, no DTS node needed.
+# WCNSS control: the SMD channel used to download WCN3990 NV/calibration
+# data. The WCNSS_qcom_wlan_nv*.bin files are NOT in the fastboot ROM
+# (searched all images 2026-12-01); the board's RF data (bd3f*, regdb.bin,
+# bdwlan.*) is carried in firmware/wlan/fw/ for the downstream path, and
+# ath10k's firmware-5.bin + board-2.bin come from linux-firmware.
+# Binds via SMEM, no DTS node needed.
 CONFIG_QCOM_WCNSS_CTRL=y
 CONFIG_CRC8=y
 
