@@ -15,6 +15,11 @@ Upstream these are the Android common tree commits
 encrypted files"; they are not in mainline because the target they serve is not
 in mainline either.
 
+Reworked for Linux 7.3.6 (2026-12-01): fs/crypto/inline_crypt.c no longer
+exists -- upstream moved fscrypt_set_bio_crypt_ctx() and
+fscrypt_mergeable_bio() to fs/crypto/block.c. The two hunks are relocated
+there with byte-identical added lines; the other four files' hunks
+(blk_types.h, bio.c, blk-crypto.h, f2fs/data.c) are unchanged.
 ---
 --- a/include/linux/blk_types.h
 +++ b/include/linux/blk_types.h
@@ -104,9 +109,9 @@ in mainline either.
 +#endif /* !CONFIG_DM_DEFAULT_KEY */
 +
  #endif /* __LINUX_BLK_CRYPTO_H */
---- a/fs/crypto/inline_crypt.c
-+++ b/fs/crypto/inline_crypt.c
-@@ -303,6 +303,13 @@
+--- a/fs/crypto/block.c
++++ b/fs/crypto/block.c
+@@ -230,6 +230,13 @@
  	const struct fscrypt_inode_info *ci;
  	u64 dun[BLK_CRYPTO_DUN_ARRAY_SIZE];
  
@@ -117,12 +122,12 @@ in mainline either.
 +	if (fscrypt_needs_contents_encryption(inode))
 +		bio_set_skip_dm_default_key(bio);
 +
- 	if (!fscrypt_inode_uses_inline_crypto(inode))
+ 	if (!fscrypt_needs_contents_encryption(inode))
  		return;
  	ci = fscrypt_get_inode_info_raw(inode);
-@@ -342,6 +349,9 @@
+@@ -269,6 +269,9 @@
  
- 	if (!!bc != fscrypt_inode_uses_inline_crypto(inode))
+ 	if (!!bc != fscrypt_needs_contents_encryption(inode))
  		return false;
 +	if (bio_should_skip_dm_default_key(bio) !=
 +	    fscrypt_needs_contents_encryption(inode))

@@ -42,10 +42,21 @@ bytes, /vendor/lib/modules/ at runtime), which has no way to load under our
 CONFIG_MODULES=n. Keeping the inherited value states the attempt rather than
 quietly dropping it; Wi-Fi coming up is a separate question from booting.
 
+Reworked for Linux 7.3.6 (2026-12-01): the two qcom_pas_data structs are
+unchanged. Hunk #1 is re-anchored on the eliza_cdsp_resource tail that now
+precedes qcom_pas_of_match[] (the MSS_MSA struct that used to sit there
+moved); hunk #2 is re-anchored on the shikra-mpss / sm6115-adsp boundary,
+the alphabetically sorted slot for sm4450 in 7.3.6 (upstream inserted the
+shikra-* entries between sdx75-mpss and sm6115-adsp). Hunk #2 keeps the
+canonical 3 lines of leading context: GNU patch 2.7.6 fails a hunk with
+fuzz=0 when it has more than 3 leading context lines, even when every
+line matches byte-for-byte (verified against 7.3.6: a 4-leading variant
+needs fuzz 1, the 3-leading form applies clean).
+---
 --- a/drivers/remoteproc/qcom_q6v5_pas.c
 +++ b/drivers/remoteproc/qcom_q6v5_pas.c
-@@ -1530,6 +1530,40 @@
- 	.region_assign_vmid = QCOM_SCM_VMID_MSS_MSA,
+@@ -1823,6 +1823,40 @@
+ 	.region_assign_vmid = QCOM_SCM_VMID_CDSP,
  };
  
 +static const struct qcom_pas_data sm4450_adsp_resource = {
@@ -84,11 +95,11 @@ quietly dropping it; Wi-Fi coming up is a separate question from booting.
 +
  static const struct of_device_id qcom_pas_of_match[] = {
  	{ .compatible = "qcom,eliza-adsp-pas", .data = &sm8550_adsp_resource },
- 	{ .compatible = "qcom,milos-adsp-pas", .data = &sm8550_adsp_resource },
-@@ -1571,6 +1605,8 @@
- 	{ .compatible = "qcom,sdm845-slpi-pas", .data = &sdm845_slpi_resource_init },
- 	{ .compatible = "qcom,sdx55-mpss-pas", .data = &sdx55_mpss_resource },
- 	{ .compatible = "qcom,sdx75-mpss-pas", .data = &sm8650_mpss_resource },
+ 	{ .compatible = "qcom,eliza-cdsp-pas", .data = &eliza_cdsp_resource },
+@@ -1875,6 +1875,8 @@
+ 	{ .compatible = "qcom,shikra-cdsp-pas", .data = &shikra_cdsp_resource },
+ 	{ .compatible = "qcom,shikra-lpaicp-pas", .data = &shikra_lpaicp_resource },
+ 	{ .compatible = "qcom,shikra-mpss-pas", .data = &shikra_mpss_resource },
 +	{ .compatible = "qcom,sm4450-adsp-pas", .data = &sm4450_adsp_resource },
 +	{ .compatible = "qcom,sm4450-wpss-pas", .data = &sm4450_wpss_resource },
  	{ .compatible = "qcom,sm6115-adsp-pas", .data = &adsp_resource_init },
